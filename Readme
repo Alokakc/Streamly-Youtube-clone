@@ -1,0 +1,90 @@
+# 🎥 Streamly — A Full-Stack YouTube Clone (Learning Project)
+
+**Streamly** is a video streaming platform inspired by YouTube, built as a full-stack learning project to explore cloud storage, user authentication, video processing, and UI state management. It allows users to upload videos, stream content, like/comment, and subscribe to other users' channels.
+
+> ⚠️ This project is created for **educational purposes only**, not intended for production use.
+
+---
+
+## 🛠 Tech Stack
+
+### 🌐 Frontend (`/client`)
+- **React.js** (with Vite for blazing fast builds)
+- **Redux Toolkit** for state management
+- **Styled Components** for scoped styling
+- **React Router DOM** for navigation
+- **Firebase** for Google OAuth
+- **MUI** for UI components
+- **Axios** for HTTP requests
+
+### 🔧 Backend (`/server`)
+- **Node.js + Express.js** REST API
+- **MongoDB + Mongoose** for database
+- **JWT** for authentication & protected routes
+- **Multer + AWS S3 SDK** for file uploads
+- **Cloudinary** (optional, for image optimization)
+- **dotenv**, **bcrypt**, and more for utilities
+
+### ☁️ Cloud & Storage
+- **AWS S3** — Video & thumbnail file storage
+- **MongoDB Atlas** — Metadata & user information
+
+---
+
+## 🔐 Features
+
+- ✅ Sign Up / Login with Google or Email
+- ✅ Upload & stream videos
+- ✅ Like, comment, and subscribe
+- ✅ View user channels
+- ✅ Authenticated routes using JWT
+- ✅ Real-time UI state with Redux
+
+---
+
+## 📁 Project Structure
+
+root
+├── client # React frontend
+│ └── .env # VITE_API_KEY=
+├── server # Express backend
+│ └── .env # MONGO, PORT, AWS creds, etc.
+└── README.md
+
+#### `/client/.env`
+VITE_API_KEY=<firebase client id>
+
+#### `/server/.env`
+MONGO=<your_mongodb_connection_string>
+PORT=5001
+ACCESS_TOKEN_SECRET=<jwt_secret>
+AWS_ACCESS_KEY_ID=<your_aws_key>
+AWS_SECRET_ACCESS_KEY=<your_aws_secret>
+AWS_REGION=<your_s3_region>
+S3_BUCKET_NAME=<your_bucket_name>
+
+
+cd server
+npm install
+npm start
+
+
+cd client
+npm install
+npm run dev
+
+
+🧠 What I Learned
+Building a cloud-based media platform end-to-end
+
+Managing file uploads to AWS S3 with pre-signed URLs
+
+Implementing scalable state management with Redux Toolkit
+
+Handling secure auth flows with JWT and Google OAuth
+
+Designing responsive, dynamic UIs using React and styled-components
+
+📬 Contact
+Feel free to reach out if you have any feedback or questions!
+alok.kumar.chauhann@gmail.com
