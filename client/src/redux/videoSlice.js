@@ -12,6 +12,7 @@ export const videoSlice = createSlice({
   reducers: {
     fetchStart: (state) => {
       state.loading = true;
+      state.error = false;
     },
     fetchSuccess: (state, action) => {
       state.loading = false;
@@ -21,29 +22,24 @@ export const videoSlice = createSlice({
       state.loading = false;
       state.error = true;
     },
-    like: (state, action) => {
-      if (!state.currentVideo.likes.includes(action.payload)) {
-        state.currentVideo.likes.push(action.payload);
-        state.currentVideo.dislikes.splice(
-          state.currentVideo.dislikes.findIndex(
-            (userId) => userId === action.payload
-          ), 1
-        );
+    // The server returns the updated lists after a like/dislike.
+    setReactions: (state, action) => {
+      const { id, likes, dislikes } = action.payload;
+      if (state.currentVideo?._id === id) {
+        state.currentVideo.likes = likes;
+        state.currentVideo.dislikes = dislikes;
       }
     },
-    dislike: (state, action) => {
-      if (!state.currentVideo.dislikes.includes(action.payload)) {
-        state.currentVideo.dislikes.push(action.payload);
-        state.currentVideo.likes.splice(
-          state.currentVideo.likes.findIndex(
-            (userId) => userId === action.payload
-          ), 1
-        );
+    setViews: (state, action) => {
+      const { id, views } = action.payload;
+      if (state.currentVideo?._id === id) {
+        state.currentVideo.views = views;
       }
     },
   },
 });
 
-export const { fetchStart, fetchSuccess, fetchFailure, like, dislike } = videoSlice.actions;
+export const { fetchStart, fetchSuccess, fetchFailure, setReactions, setViews } =
+  videoSlice.actions;
 
 export default videoSlice.reducer;

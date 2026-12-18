@@ -1,0 +1,16 @@
+# Store every text file with LF line endings, even when edited on Windows.
+# The app is deployed to Ubuntu, where CRLF breaks shell scripts, Ansible and Jenkinsfiles.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Binary files: never touch
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.mp4  binary

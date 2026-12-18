@@ -12,9 +12,11 @@ export const userSlice = createSlice({
   reducers: {
     loginStart: (state) => {
       state.loading = true;
+      state.error = false;
     },
     loginSuccess: (state, action) => {
       state.loading = false;
+      state.error = false;
       state.currentUser = action.payload;
     },
     loginFailure: (state) => {
@@ -26,17 +28,13 @@ export const userSlice = createSlice({
       state.loading = false;
       state.error = false;
     },
+    // Toggles a channel in the user's subscriptions (after the server agreed).
     subscription: (state, action) => {
-      if (state.currentUser.subscribedUsers.includes(action.payload)) {
-        state.currentUser.subscribedUsers.splice(
-          state.currentUser.subscribedUsers.findIndex(
-            (channelId) => channelId === action.payload
-          ),
-          1
-        );
-      } else {
-        state.currentUser.subscribedUsers.push(action.payload);
-      }
+      if (!state.currentUser) return;
+      const list = state.currentUser.subscribedUsers || [];
+      state.currentUser.subscribedUsers = list.includes(action.payload)
+        ? list.filter((channelId) => channelId !== action.payload)
+        : [...list, action.payload];
     },
   },
 });

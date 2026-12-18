@@ -1,6 +1,6 @@
 # 🎥 Streamly — A Full-Stack YouTube Clone (Learning Project)
 
-**Streamly** is a video streaming platform inspired by YouTube, built as a full-stack learning project to explore cloud storage, user authentication, video processing, and UI state management. It allows users to upload videos, stream content, like/comment, and subscribe to other users' channels.
+**Streamly** is a video streaming platform inspired by YouTube, built as a full-stack learning project to explore cloud storage, user authentication, video uploads, and UI state management. It allows users to upload videos, stream content, like/comment, and subscribe to other users' channels.
 
 > ⚠️ This project is created for **educational purposes only**, not intended for production use.
 
@@ -9,52 +9,67 @@
 ## 🛠 Tech Stack
 
 ### 🌐 Frontend (`/client`)
-- **React.js** (with Vite for blazing fast builds)
-- **Redux Toolkit** for state management
+- **React.js** (with Vite)
+- **Redux Toolkit** + **redux-persist** for state management
 - **Styled Components** for scoped styling
 - **React Router DOM** for navigation
-- **Firebase** for Google OAuth
-- **MUI** for UI components
-- **Axios** for HTTP requests
+- **Firebase Auth** for Google sign-in
+- **MUI icons**
+- **Axios** for HTTP requests (one shared client in `src/api.js`)
 
 ### 🔧 Backend (`/server`)
-- **Node.js + Express.js** REST API
-- **MongoDB + Mongoose** for database
-- **JWT** for authentication & protected routes
-- **Multer + AWS S3 SDK** for file uploads
-- **Cloudinary** (optional, for image optimization)
-- **dotenv**, **bcrypt**, and more for utilities
+- **Node.js (18+) + Express.js** REST API
+- **MongoDB + Mongoose** for the database
+- **JWT** in an httpOnly cookie for authentication & protected routes
+- **AWS SDK v3** — pre-signed URLs for uploading to and streaming from S3
+- **bcrypt**, **dotenv**, **cookie-parser**, **cors**
 
 ### ☁️ Cloud & Storage
-- **AWS S3** — Video & thumbnail file storage
-- **MongoDB Atlas** — Metadata & user information
+- **AWS S3** — video & thumbnail files (uploaded straight from the browser with pre-signed URLs)
+- **MongoDB Atlas** — metadata & user information
 
 ---
 
 ## 🔐 Features
 
-- ✅ Sign Up / Login with Google or Email
+- ✅ Sign up / sign in with email, or with Google (the server verifies Google's ID token)
 - ✅ Upload & stream videos
-- ✅ Like, comment, and subscribe
-- ✅ View user channels
-- ✅ Authenticated routes using JWT
-- ✅ Real-time UI state with Redux
+- ✅ Like, dislike, comment, share and subscribe
+- ✅ Feeds: random, trending, subscriptions, categories (by tag), search
+- ✅ Library (your uploads) and watch history
+- ✅ Light / dark mode
+- ✅ Expired sessions sign you out automatically
 
 ---
 
 ## 📁 Project Structure
 
+```
 root
-├── client # React frontend
-│ └── .env # VITE_API_KEY=
-├── server # Express backend
-│ └── .env # MONGO, PORT, AWS creds, etc.
-└── README.md
+├── client              # React frontend
+│   ├── .env            # VITE_API_KEY=   (must be in client/, not client/src/)
+│   └── src
+│       ├── api.js      # shared axios client (calls /api, proxied to the server)
+│       ├── components
+│       ├── pages
+│       └── redux
+├── server              # Express backend
+│   ├── .env
+│   ├── controllers
+│   ├── middleware
+│   ├── models
+│   ├── routes
+│   └── utils           # S3 client, Google token check, helpers
+└── Readme
+```
 
 #### `/client/.env`
-VITE_API_KEY=<firebase client id>
+```
+VITE_API_KEY=<firebase web api key>
+```
 
 #### `/server/.env`
+```
 MONGO=<your_mongodb_connection_string>
 PORT=5001
 ACCESS_TOKEN_SECRET=<jwt_secret>
@@ -62,29 +77,39 @@ AWS_ACCESS_KEY_ID=<your_aws_key>
 AWS_SECRET_ACCESS_KEY=<your_aws_secret>
 AWS_REGION=<your_s3_region>
 S3_BUCKET_NAME=<your_bucket_name>
+FIREBASE_PROJECT_ID=<your_firebase_project_id>
+CLIENT_URL=http://localhost:5173
+```
 
+Your S3 bucket needs a CORS rule that allows `PUT` and `GET` from `http://localhost:5173`, so the browser can upload and play files.
 
+---
+
+## ▶️ Running it
+
+```
 cd server
 npm install
-npm start
+npm start          # nodemon, port 5001
+```
 
-
+```
 cd client
 npm install
-npm run dev
+npm run dev        # http://localhost:5173
+```
 
+The client calls `/api/...`; Vite proxies those requests to `http://localhost:5001` (see `client/vite.config.js`).
 
-🧠 What I Learned
-Building a cloud-based media platform end-to-end
+---
 
-Managing file uploads to AWS S3 with pre-signed URLs
+## 🧠 What I Learned
+- Building a cloud-based media platform end-to-end
+- Managing file uploads to AWS S3 with pre-signed URLs
+- Implementing state management with Redux Toolkit
+- Handling secure auth flows with JWT cookies and Google sign-in
+- Designing responsive, dynamic UIs using React and styled-components
 
-Implementing scalable state management with Redux Toolkit
-
-Handling secure auth flows with JWT and Google OAuth
-
-Designing responsive, dynamic UIs using React and styled-components
-
-📬 Contact
+## 📬 Contact
 Feel free to reach out if you have any feedback or questions!
 alok.kumar.chauhann@gmail.com

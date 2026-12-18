@@ -1,9 +1,9 @@
-import axios from "axios";
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import { format } from "timeago.js";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { useSelector } from "react-redux";
+import api, { getErrorMessage } from "../api";
 
 const Container = styled.div`
   display: flex;
@@ -65,52 +65,53 @@ const IconWrapper = styled.div`
   position: relative;
 `;
 
-const Comment = ({ comment, onDelete }) => {
+const Comment = ({ comment, videoOwnerId, onDelete }) => {
   const [channel, setChannel] = useState({});
   const [showMenu, setShowMenu] = useState(false);
   const { currentUser } = useSelector((state) => state.user);
 
+  // The comment's author and the video's owner may delete it (same rule as the server).
+  const canDelete =
+    !!currentUser &&
+    (currentUser._id === comment.userId || currentUser._id === videoOwnerId);
+
   useEffect(() => {
-    const fetchChannel = async () => {
-      const res = await axios.get(
-        `http://localhost:5001/api/users/find/${comment.userId}`,
-        {},
-        { withCredentials: true }
-      );
-      setChannel(res.data);
+    let cancelled = false;
+    api
+      .get(`/users/find/${comment.userId}`)
+      .then((res) => !cancelled && setChannel(res.data))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
     };
-    fetchChannel();
   }, [comment.userId]);
 
   const handleDelete = async () => {
+    setShowMenu(false);
     try {
-      const res = await axios.delete(
-        `http://localhost:5001/api/comments/${comment._id}`,
-        { withCredentials: true }
-      )
-      onDelete();
+      await api.delete(`/comments/${comment._id}`);
+      onDelete?.();
     } catch (error) {
-      console.log(error.message);
-      alert("You can delete only your comments!!!");
+      alert(getErrorMessage(error, "Could not delete the comment"));
     }
-  }
+  };
 
   return (
     <Container>
-      <Avater src={channel.img}></Avater>
+      <Avater src={channel.img || undefined} alt=""></Avater>
       <Wrapper>
         <Details>
           <Name>
-            {channel.name} <Date>{format(comment.createdAt)}</Date>
+            {channel.name || "Deleted user"} <Date>{format(comment.createdAt)}</Date>
           </Name>
           <Text>{comment.desc}</Text>
         </Details>
-        {currentUser && <IconWrapper>
-          <MoreVertIcon onClick={() => setShowMenu((prev) => !prev)} />
-          {showMenu && (
-            <Menu onClick={handleDelete}>Delete</Menu>
-          )}
-        </IconWrapper>}
+        {canDelete && (
+          <IconWrapper>
+            <MoreVertIcon onClick={() => setShowMenu((prev) => !prev)} />
+            {showMenu && <Menu onClick={handleDelete}>Delete</Menu>}
+          </IconWrapper>
+        )}
       </Wrapper>
     </Container>
   );

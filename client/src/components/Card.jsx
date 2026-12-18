@@ -2,9 +2,9 @@ import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import { Link } from "react-router-dom";
 import { format } from "timeago.js";
-import axios from "axios";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { useSelector } from "react-redux";
+import api, { getErrorMessage } from "../api";
 
 const Container = styled.div`
   width: 360px;
@@ -93,43 +93,43 @@ const Card = ({ type, video, onDelete }) => {
   const [showMenu, setShowMenu] = useState(false);
   const { currentUser } = useSelector((state) => state.user);
 
-  useEffect(() => {
-    const fetchChannel = async () => {
-      const res = await axios.get(`api/users/find/${video.userId}`);
-      setChannel(res.data);
-    };
-    fetchChannel();
+  // Only the uploader gets the delete option.
+  const isOwner = currentUser?._id === video.userId;
 
-    const fetchImage = async () => {
-      const res = await axios.get(
-        `http://localhost:5001/api/videos/thumbnail/${video._id}`
-      );
-      setImgUrl(res.data.imgUrl);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get(`/users/find/${video.userId}`)
+      .then((res) => !cancelled && setChannel(res.data))
+      .catch(() => {});
+    api
+      .get(`/videos/thumbnail/${video._id}`)
+      .then((res) => !cancelled && setImgUrl(res.data.imgUrl))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
     };
-    fetchImage();
-  }, [video._id]);
+  }, [video._id, video.userId]);
 
   const handleDelete = async () => {
+    setShowMenu(false);
+    if (!window.confirm(`Delete "${video.title}"? This can't be undone.`)) return;
     try {
-      const res = await axios.delete(
-        `http://localhost:5001/api/videos/${video._id}`,
-        { withCredentials: true }
-      );
-      onDelete();
+      await api.delete(`/videos/${video._id}`);
+      onDelete?.(video._id);
     } catch (error) {
-      console.log(error.message);
-      alert("You can delete only your videos!!!");
+      alert(getErrorMessage(error, "Could not delete the video"));
     }
   };
 
   return (
     <Container type={type}>
       <Link to={`/video/${video._id}`} style={{ textDecoration: "none" }}>
-        <Image type={type} src={imgUrl} />
+        <Image type={type} src={imgUrl || undefined} alt={video.title} />
       </Link>
       <Wrapper>
         <Details type={type}>
-          <ChannelImage type={type} src={channel.img} />
+          <ChannelImage type={type} src={channel.img || undefined} alt="" />
           <Texts>
             <Title>{video.title}</Title>
             <ChannelName>{channel.name}</ChannelName>
@@ -138,7 +138,7 @@ const Card = ({ type, video, onDelete }) => {
             </Info>
           </Texts>
         </Details>
-        {currentUser && (
+        {isOwner && (
           <IconWrapper>
             <MoreVertIcon onClick={() => setShowMenu((prev) => !prev)} />
             {showMenu && <Menu onClick={handleDelete}>Delete</Menu>}

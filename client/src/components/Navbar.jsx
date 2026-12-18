@@ -3,13 +3,11 @@ import styled from "styled-components";
 import AccountCircleOutlinedIcon from "@mui/icons-material/AccountCircleOutlined";
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
 import { Link, useNavigate } from "react-router-dom";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import VideoCallOutlinedIcon from "@mui/icons-material/VideoCallOutlined";
-import { useDispatch } from "react-redux";
 import { logout } from "../redux/userSlice";
-import { persistor } from "../redux/store.js";
 import Upload from "./Upload.jsx";
-import axios from "axios";
+import api from "../api";
 
 const Container = styled.div`
   position: sticky;
@@ -133,60 +131,64 @@ const LogOutButton = styled.div`
 const Navbar = () => {
   const { currentUser } = useSelector((state) => state.user);
   const [profileInfoVisible, setProfileInfoVisible] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  const handleImageClick = () => {
-    setProfileInfoVisible(!profileInfoVisible);
-  };
-
   const handleLogOutEvent = async () => {
     try {
-      await axios.post(
-        "http://localhost:5001/api/auth/logout",
-        {},
-        {
-          withCredentials: true, // required to send the cookie
-        }
-      );
-
-      persistor.purge();
+      await api.post("/auth/logout");
+    } catch (err) {
+      // Even if the server can't be reached, sign out locally.
+      console.error("Logout request failed:", err);
+    } finally {
+      setProfileInfoVisible(false);
       dispatch(logout());
       navigate("/");
-    } catch (err) {
-      console.error("Logout failed:", err);
     }
   };
 
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
+  const handleSearch = () => {
+    const query = q.trim();
+    if (!query) return;
+    navigate(`/search?q=${encodeURIComponent(query)}`);
+    setQ("");
+  };
 
   return (
     <>
       <Container>
         <Wrapper>
           <SearchBar>
-            <Input placeholder="search..." onChange={(e) => setQ(e.target.value)} value={q} />
-            <StyledSearchIcon onClick={() => {setQ(""); navigate(`/search?q=${q}`)}}/>
+            <Input
+              placeholder="search..."
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+            />
+            <StyledSearchIcon onClick={handleSearch} />
           </SearchBar>
           {currentUser ? (
             <>
               <User>
-                <VideoCallOutlinedIcon onClick={() => setOpen(!open)} />
-                <Avatar onClick={handleImageClick} src={currentUser.img} />
+                <VideoCallOutlinedIcon titleAccess="Upload a video" onClick={() => setOpen(true)} />
+                <Avatar
+                  onClick={() => setProfileInfoVisible((prev) => !prev)}
+                  src={currentUser.img || undefined}
+                  alt=""
+                />
               </User>
               {profileInfoVisible && (
                 <ProfileInfo>
                   <ProfileName>{currentUser.name}</ProfileName>
                   <ProfileEmail>{currentUser.email}</ProfileEmail>
-                  <LogOutButton onClick={handleLogOutEvent}>
-                    LogOut
-                  </LogOutButton>
+                  <LogOutButton onClick={handleLogOutEvent}>Log out</LogOutButton>
                 </ProfileInfo>
               )}
             </>
           ) : (
-            <Link to="signin" style={{ textDecoration: "none" }}>
+            <Link to="/signin" style={{ textDecoration: "none" }}>
               <Button>
                 <AccountCircleOutlinedIcon />
                 SIGN IN

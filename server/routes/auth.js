@@ -1,27 +1,18 @@
 import express from "express";
-import { signup, signin, googleAuth } from "../controllers/auth.js";
+import { signup, signin, googleAuth, logout } from "../controllers/auth.js";
 
 const router = express.Router();
 
-//Create a user
+// Create a user
 router.post("/signup", signup);
 
-//Sign in
+// Sign in
 router.post("/signin", signin);
 
-//Google Auth
+// Google Auth (expects a Firebase ID token in { idToken })
 router.post("/google", googleAuth);
 
-router.post("/logout", (req, res) => {
-  res.clearCookie("access_token", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production", // set true in production
-    sameSite: "strict",
-  });
-  return res.status(200).json({ message: "Logged out successfully" });
-});
+// Log out
+router.post("/logout", logout);
 
-
-
-
-export default router; 
+export default router;

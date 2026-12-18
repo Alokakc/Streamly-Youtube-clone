@@ -1,21 +1,26 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import ThumbUpOutlinedIcon from "@mui/icons-material/ThumbUpOutlined";
 import ThumbUpIcon from "@mui/icons-material/ThumbUp";
 import ThumbDownOffAltOutlinedIcon from "@mui/icons-material/ThumbDownOffAltOutlined";
 import ThumbDownIcon from "@mui/icons-material/ThumbDown";
 import ReplyOutlinedIcon from "@mui/icons-material/ReplyOutlined";
-import AddTaskOutlinedIcon from "@mui/icons-material/AddTaskOutlined";
 import Comments from "../components/Comments";
-import Card from "../components/Card";
 import { useDispatch, useSelector } from "react-redux";
-import { useParams } from "react-router-dom";
-import axios from "axios";
-import { like, dislike, fetchSuccess } from "../redux/videoSlice";
+import { useNavigate, useParams } from "react-router-dom";
 import { format } from "timeago.js";
+import {
+  fetchStart,
+  fetchSuccess,
+  fetchFailure,
+  setReactions,
+  setViews,
+} from "../redux/videoSlice";
 import { subscription } from "../redux/userSlice";
+import { addToHistory } from "../redux/historySlice";
 import Recommendation from "../components/Recommendation";
-import { useMemo } from "react";
+import api, { getErrorMessage } from "../api";
+import Message from "../components/Message";
 
 const Container = styled.div`
   display: flex;
@@ -143,152 +148,150 @@ const Video = () => {
   const { currentUser } = useSelector((state) => state.user);
   const { currentVideo } = useSelector((state) => state.video);
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { id: path } = useParams();
   const [channel, setChannel] = useState({});
-  const memoizedTags = useMemo(() => currentVideo.tags, [currentVideo._id]);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const countedView = useRef(null);
+
+  // Only show the stored video once it is the one in the URL.
+  const video = currentVideo?._id === path ? currentVideo : null;
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const videoRes = await axios.get(
-          `http://localhost:5001/api/videos/stream/${path}`,
-          { withCredentials: true }
-        );
+    let cancelled = false;
+    setError("");
+    setChannel({});
 
-        const channelRes = await axios.get(
-          `http://localhost:5001/api/users/find/${videoRes.data.userId}`,
-          { withCredentials: true }
-        );
-        
-        setChannel(channelRes.data);
+    const fetchData = async () => {
+      dispatch(fetchStart());
+      try {
+        const videoRes = await api.get(`/videos/stream/${path}`);
+        if (cancelled) return;
         dispatch(fetchSuccess(videoRes.data));
-      } catch (error) {
-        console.error("Error fetching data:", error);
+        dispatch(addToHistory(videoRes.data));
+
+        const channelRes = await api.get(`/users/find/${videoRes.data.userId}`);
+        if (!cancelled) setChannel(channelRes.data);
+      } catch (err) {
+        if (cancelled) return;
+        if (err.config?.url?.startsWith("/videos/")) {
+          dispatch(fetchFailure());
+          setError(getErrorMessage(err, "Could not load this video"));
+        }
       }
     };
     fetchData();
+
+    return () => {
+      cancelled = true;
+    };
   }, [path, dispatch]);
 
+  // Count one view per visit to a video (the ref also stops React StrictMode
+  // from counting twice in development).
   useEffect(() => {
-    const addView = async () => {
-      await axios.post(
-          `http://localhost:5001/api/videos/view/${currentVideo._id}`
-        );
-    }
-    addView();
-  }, [path])  
+    if (countedView.current === path) return;
+    countedView.current = path;
+    api
+      .post(`/videos/view/${path}`)
+      .then((res) => dispatch(setViews({ id: path, views: res.data.views })))
+      .catch(() => {});
+  }, [path, dispatch]);
 
-  const handleLikes = async () => {
+  const requireLogin = () => {
+    if (currentUser) return true;
+    navigate("/signin");
+    return false;
+  };
+
+  const handleReaction = async (kind) => {
+    if (!requireLogin()) return;
     try {
-      await axios.put(
-        `http://localhost:5001/api/users/like/${currentVideo._id}`,
-        {},
-        { withCredentials: true }
-      );
-      dispatch(like(currentUser._id));
-    } catch (error) {
-      alert("Either token is invalid or expired!!! Please login again.");
+      const res = await api.put(`/users/${kind}/${video._id}`);
+      dispatch(setReactions({ id: video._id, ...res.data }));
+    } catch (err) {
+      alert(getErrorMessage(err, "Something went wrong, please try again."));
     }
   };
 
-  const handleDislikes = async () => {
-    try {
-      await axios.put(
-        `http://localhost:5001/api/users/dislike/${currentVideo._id}`,
-        {},
-        { withCredentials: true }
-      );
-      dispatch(dislike(currentUser._id));
-    } catch (error) {
-      alert("Either token is invalid or expired!!! Please login again.");
-    }
-  };
+  const isOwnChannel = currentUser?._id === channel._id;
+  const isSubscribed = !!currentUser?.subscribedUsers?.includes(channel._id);
 
   const handleSubscribe = async () => {
-    if (!currentUser) {
-      alert("Either token is invalid or expired!!! Please login again.");
+    if (!requireLogin() || !channel._id || isOwnChannel) return;
+    try {
+      await api.put(`/users/${isSubscribed ? "unsub" : "sub"}/${channel._id}`);
+      dispatch(subscription(channel._id));
+      setChannel((prev) => ({
+        ...prev,
+        subscribers: Math.max(0, (prev.subscribers || 0) + (isSubscribed ? -1 : 1)),
+      }));
+    } catch (err) {
+      alert(getErrorMessage(err, "Could not update your subscription"));
     }
-    if (!currentUser.subscribedUsers.includes(channel._id)) {
-      try {
-        await axios.put(
-          `http://localhost:5001/api/users/sub/${channel._id}`,
-          {},
-          { withCredentials: true }
-        );
-      } catch (error) {
-        alert("Either token is invalid or expired!!! Please login again.");
-      }
-    } else {
-      try {
-        await axios.put(
-          `http://localhost:5001/api/users/unsub/${channel._id}`,
-          {},
-          { withCredentials: true }
-        );
-      } catch (error) {
-        alert("Either token is invalid or expired!!! Please login again.");
-      }
-    }
-    dispatch(subscription(channel._id));
   };
+
+  const handleShare = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copy this link:", window.location.href);
+    }
+  };
+
+  if (error) return <Message>{error}</Message>;
+  if (!video) return <Message>Loading…</Message>;
+
+  const liked = !!currentUser && video.likes?.includes(currentUser._id);
+  const disliked = !!currentUser && video.dislikes?.includes(currentUser._id);
 
   return (
     <Container>
       <Content>
         <VideoWrapper>
-          <VideoFrame src={currentVideo.videoUrl} autoPlay controls />
+          <VideoFrame src={video.videoUrl} autoPlay controls />
         </VideoWrapper>
-        <Title>{currentVideo.title}</Title>
+        <Title>{video.title}</Title>
         <Details>
           <Info>
-            {currentVideo?.views} views • {format(currentVideo?.createdAt)}
+            {video.views} views • {format(video.createdAt)}
           </Info>
           <Buttons>
-            <Button onClick={handleLikes}>
-              {currentVideo.likes?.includes(currentUser?._id) ? (
-                <ThumbUpIcon />
-              ) : (
-                <ThumbUpOutlinedIcon />
-              )}{" "}
-              {currentVideo?.likes?.length}
+            <Button onClick={() => handleReaction("like")}>
+              {liked ? <ThumbUpIcon /> : <ThumbUpOutlinedIcon />} {video.likes?.length || 0}
             </Button>
-            <Button onClick={handleDislikes}>
-              {currentVideo.dislikes?.includes(currentUser?._id) ? (
-                <ThumbDownIcon />
-              ) : (
-                <ThumbDownOffAltOutlinedIcon />
-              )}{" "}
-              Dislike
+            <Button onClick={() => handleReaction("dislike")}>
+              {disliked ? <ThumbDownIcon /> : <ThumbDownOffAltOutlinedIcon />} Dislike
             </Button>
-            <Button>
-              <ReplyOutlinedIcon /> Share
-            </Button>
-            <Button>
-              <AddTaskOutlinedIcon /> Save
+            <Button onClick={handleShare}>
+              <ReplyOutlinedIcon /> {copied ? "Link copied!" : "Share"}
             </Button>
           </Buttons>
         </Details>
         <Hr />
         <Channel>
           <ChannelInfo>
-            <ChannelImage src={channel.img}></ChannelImage>
+            <ChannelImage src={channel.img || undefined} alt=""></ChannelImage>
             <ChannelDetail>
               <ChannelName>{channel.name}</ChannelName>
-              <ChannelCounter>{channel.subscribers} subscribers</ChannelCounter>
-              <Description>{currentVideo?.desc}</Description>
+              <ChannelCounter>{channel.subscribers ?? 0} subscribers</ChannelCounter>
+              <Description>{video.desc}</Description>
             </ChannelDetail>
           </ChannelInfo>
-          <Subscribe onClick={handleSubscribe}>
-            {currentUser && currentUser.subscribedUsers?.includes(channel._id)
-              ? "SUBSCRIBED"
-              : "SUBSCRIBE"}
-          </Subscribe>
+          {!isOwnChannel && (
+            <Subscribe onClick={handleSubscribe}>
+              {isSubscribed ? "SUBSCRIBED" : "SUBSCRIBE"}
+            </Subscribe>
+          )}
         </Channel>
         <Hr />
 
-        <Comments videoId={currentVideo._id} />
+        <Comments videoId={video._id} videoOwnerId={video.userId} />
       </Content>
-      <Recommendation tags={memoizedTags} />
+      <Recommendation tags={video.tags} currentId={video._id} />
     </Container>
   );
 };

@@ -2,6 +2,7 @@ import { configureStore, combineReducers } from "@reduxjs/toolkit";
 import userReducer from "./userSlice";
 import videoReducer from "./videoSlice";
 import themeReducer from "./themeSlice";
+import historyReducer from "./historySlice";
 
 import {
   persistStore,
@@ -14,15 +15,21 @@ import {
   REGISTER,
 } from "redux-persist";
 import storage from "redux-persist/lib/storage";
-import { PersistGate } from "redux-persist/integration/react";
 
 const persistConfig = {
   key: "root",
   version: 1,
   storage,
+  // The current video holds a signed URL that expires after an hour; don't keep it.
+  blacklist: ["video"],
 };
 
-const rootReducer = combineReducers({ user: userReducer, video: videoReducer, theme: themeReducer });
+const rootReducer = combineReducers({
+  user: userReducer,
+  video: videoReducer,
+  theme: themeReducer,
+  history: historyReducer,
+});
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);
 

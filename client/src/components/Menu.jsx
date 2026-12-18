@@ -12,14 +12,10 @@ import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined
 import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
 import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
 import LiveTvOutlinedIcon from "@mui/icons-material/LiveTvOutlined";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
-import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
-import HelpOutlineOutlinedIcon from "@mui/icons-material/HelpOutlineOutlined";
 import SettingsBrightnessOutlinedIcon from "@mui/icons-material/SettingsBrightnessOutlined";
 import AccountCircleOutlinedIcon from "@mui/icons-material/AccountCircleOutlined";
 import { Link } from "react-router-dom";
-import { useSelector } from "react-redux";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { lightTheme, darkTheme } from "../redux/themeSlice";
 
 const Container = styled.div`
@@ -107,65 +103,66 @@ const Title = styled.h2`
   margin-bottom: 20px;
 `;
 
+const linkStyle = { textDecoration: "none", color: "inherit" };
+
+const MAIN_LINKS = [
+  { to: "/", icon: <HomeIcon />, label: "Home" },
+  { to: "/trends", icon: <ExploreOutlinedIcon />, label: "Explore" },
+  { to: "/subscriptions", icon: <SubscriptionsOutlinedIcon />, label: "Subscriptions" },
+];
+
+const LIBRARY_LINKS = [
+  { to: "/library", icon: <VideoLibraryOutlinedIcon />, label: "Library" },
+  { to: "/history", icon: <HistoryOutlinedIcon />, label: "History" },
+];
+
+// Each category shows videos tagged with that word.
+const CATEGORY_LINKS = [
+  { to: "/tag/music", icon: <LibraryMusicOutlinedIcon />, label: "Music" },
+  { to: "/tag/sports", icon: <SportsBasketballOutlinedIcon />, label: "Sports" },
+  { to: "/tag/gaming", icon: <SportsEsportsOutlinedIcon />, label: "Gaming" },
+  { to: "/tag/movies", icon: <MovieCreationOutlinedIcon />, label: "Movies" },
+  { to: "/tag/news", icon: <ArticleOutlinedIcon />, label: "News" },
+  { to: "/tag/live", icon: <LiveTvOutlinedIcon />, label: "Live" },
+];
+
+const NavItems = ({ links }) =>
+  links.map(({ to, icon, label }) => (
+    <Link key={to} to={to} style={linkStyle}>
+      <Item>
+        {icon}
+        {label}
+      </Item>
+    </Link>
+  ));
+
 const Menu = () => {
   const { currentTheme } = useSelector((state) => state.theme);
   const { currentUser } = useSelector((state) => state.user);
   const dispatch = useDispatch();
 
   const themeSelect = () => {
-    if (currentTheme) {
-      dispatch(lightTheme());
-    } else {
-      dispatch(darkTheme());
-    }
+    dispatch(currentTheme ? lightTheme() : darkTheme());
   };
 
   return (
     <Container>
       <Wrapper>
-        <Link to="/" style={{ textDecoration: "none", color: "inherit" }}>
+        <Link to="/" style={linkStyle}>
           <Logo>
-            <Img src={logo} />
+            <Img src={logo} alt="" />
             Streamly
           </Logo>
         </Link>
-        <Link to="/" style={{ textDecoration: "none", color: "inherit" }}>
-          <Item>
-            <HomeIcon />
-            Home
-          </Item>
-        </Link>
-
-        <Link to="trends" style={{ textDecoration: "none", color: "inherit" }}>
-          <Item>
-            <ExploreOutlinedIcon />
-            Explore
-          </Item>
-        </Link>
-        <Link
-          to="subscriptions"
-          style={{ textDecoration: "none", color: "inherit" }}
-        >
-          <Item>
-            <SubscriptionsOutlinedIcon />
-            Subscriptions
-          </Item>
-        </Link>
+        <NavItems links={MAIN_LINKS} />
         <Hr />
-        <Item>
-          <VideoLibraryOutlinedIcon />
-          Library
-        </Item>
-        <Item>
-          <HistoryOutlinedIcon />
-          History
-        </Item>
+        <NavItems links={LIBRARY_LINKS} />
         <Hr />
         {!currentUser && (
           <>
             <Login>
               Sign in to like videos, comment and subscribe.
-              <Link to="signin" style={{ textDecoration: "none" }}>
+              <Link to="/signin" style={{ textDecoration: "none" }}>
                 <LoginButton>
                   <AccountCircleOutlinedIcon />
                   SIGN IN
@@ -175,44 +172,9 @@ const Menu = () => {
             <Hr />
           </>
         )}
-        <Title>Best of VideoTube</Title>
-        <Item>
-          <LibraryMusicOutlinedIcon />
-          Music
-        </Item>
-        <Item>
-          <SportsBasketballOutlinedIcon />
-          Sports
-        </Item>
-        <Item>
-          <SportsEsportsOutlinedIcon />
-          Gaming
-        </Item>
-        <Item>
-          <MovieCreationOutlinedIcon />
-          Movies
-        </Item>
-        <Item>
-          <ArticleOutlinedIcon />
-          News
-        </Item>
-        <Item>
-          <LiveTvOutlinedIcon />
-          Live
-        </Item>
+        <Title>Best of Streamly</Title>
+        <NavItems links={CATEGORY_LINKS} />
         <Hr />
-        <Item>
-          <SettingsOutlinedIcon />
-          Settings
-        </Item>
-        <Item>
-          <FlagOutlinedIcon />
-          Report
-        </Item>
-        <Item>
-          <HelpOutlineOutlinedIcon />
-          Help
-        </Item>
         <Item onClick={themeSelect}>
           <SettingsBrightnessOutlinedIcon />
           {currentTheme ? "Light" : "Dark"} Mode

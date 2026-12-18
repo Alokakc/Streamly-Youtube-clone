@@ -1,53 +1,46 @@
 import { constants } from "../constants.js";
 
-const errorHandler = (err, req, res, next) => {
-    const statusCode = res.statusCode === 200 ? 500 : res.statusCode; // Set to 500 if no status code set
-    res.status(statusCode);
+const TITLES = {
+  [constants.VALIDATION_ERROR]: "Validation Failed",
+  [constants.UNAUTHORIZED]: "Unauthorized",
+  [constants.FORBIDDEN]: "Forbidden",
+  [constants.NOT_FOUND]: "Not Found",
+  [constants.SERVER_ERROR]: "Server Error",
+};
 
-    switch (statusCode) {
-        case constants.NOT_FOUND:
-            res.json({
-                title: "Not Found",
-                message: err.message,
-                stackTrace: err.stack
-            });
-            break;
-        case constants.VALIDATION_ERROR:
-            res.json({
-                title: "Validation Failed",
-                message: err.message,
-                stackTrace: err.stack
-            });
-            break;
-        case constants.FORBIDDEN:
-            res.json({
-                title: "Forbidden",
-                message: err.message,
-                stackTrace: err.stack
-            });
-            break;
-        case constants.UNAUTHORIZED:
-            res.json({
-                title: "Unauthorized",
-                message: err.message,
-                stackTrace: err.stack
-            });
-            break;
-        case constants.SERVER_ERROR:
-            res.json({
-                title: "Server Error",
-                message: err.message,
-                stackTrace: err.stack
-            });
-            break;
-        default:
-            res.json({
-                title: "Unknown Error",
-                message: err.message || "An unexpected error occurred",
-                stackTrace: err.stack
-            });
-            break;
-    } 
+const errorHandler = (err, req, res, next) => {
+  // Our controllers set res.status(...) before throwing; Express's own errors
+  // (e.g. malformed JSON -> 400, body too large -> 413) carry err.status instead.
+  let statusCode =
+    res.statusCode >= 400 ? res.statusCode : err.status || err.statusCode || constants.SERVER_ERROR;
+  let message = err.message || "An unexpected error occurred";
+
+  // Malformed MongoDB id in the URL, e.g. /api/videos/find/abc
+  if (err.name === "CastError") {
+    statusCode = constants.NOT_FOUND;
+    message = "Resource not found";
+  }
+  // Unique index violation, e.g. a username that is already taken
+  if (err.code === 11000) {
+    statusCode = constants.VALIDATION_ERROR;
+    const field = Object.keys(err.keyValue || {})[0] || "value";
+    message = `That ${field} is already taken`;
+  }
+  if (err.name === "ValidationError") {
+    statusCode = constants.VALIDATION_ERROR;
+  }
+
+  if (statusCode === constants.SERVER_ERROR) {
+    console.error(err);
+    // Don't leak internals of unexpected failures to clients in production.
+    if (process.env.NODE_ENV === "production") message = "Something went wrong";
+  }
+
+  const body = { title: TITLES[statusCode] || "Error", message };
+  // Stack traces only while developing.
+  if (process.env.NODE_ENV !== "production") body.stackTrace = err.stack;
+
+  res.status(statusCode).json(body);
 };
 
 export default errorHandler;

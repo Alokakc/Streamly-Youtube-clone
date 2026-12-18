@@ -1,0 +1,39 @@
+# Safety net for the whole repo (client/, server/ and infra/ also have their own).
+
+# Secrets and local config: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+id_rsa*
+id_ed25519*
+.aws/
+
+# Terraform: state and plans can contain secrets
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+.terraform/
+crash.log
+crash.*.log
+*.auto.tfvars
+terraform.tfvars
+
+# Ansible
+*.retry
+.vault_pass*
+
+# Dependencies and builds
+node_modules/
+dist/
+
+# Logs, OS and editor files
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

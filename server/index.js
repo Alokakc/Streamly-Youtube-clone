@@ -6,33 +6,23 @@ import videoRoutes from "./routes/videos.js";
 import commentRoutes from "./routes/comments.js";
 import authRoutes from "./routes/auth.js";
 import errorHandler from "./middleware/ErrorHandler.js";
-import cookieParser from "cookie-parser";   
+import cookieParser from "cookie-parser";
 import cors from "cors";
 
-const app = express();
 dotenv.config();
-
-// Connect to MongoDB
-const connectDB = () => {
-  mongoose
-    .connect(process.env.MONGO)
-    .then(() => {
-      console.log("Connected to DB!");
-    })
-    .catch((err) => {
-      console.error("Failed to connect to DB:", err);
-    });
-};
+const app = express();
 
 // Middleware setup
-app.use(cors({ 
-  origin: "http://localhost:5173", 
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
 
-app.use(express.urlencoded({ extended: true })); // Fix for form-data
+app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cookieParser());
 
@@ -42,12 +32,23 @@ app.use("/api/users", userRoutes);
 app.use("/api/videos", videoRoutes);
 app.use("/api/comments", commentRoutes);
 
+// Unknown API routes
+app.use("/api", (req, res) => {
+  res.status(404).json({ title: "Not Found", message: "Route not found" });
+});
+
 // Custom error handler middleware
 app.use(errorHandler);
 
-// Start the server
-const port = process.env.PORT || 5000;
-app.listen(port, () => {
-  connectDB();
-  console.log(`Connected to Server on port ${port}!`);
-});
+// Connect to MongoDB first, then start accepting requests
+const port = process.env.PORT || 5001;
+mongoose
+  .connect(process.env.MONGO)
+  .then(() => {
+    console.log("Connected to DB!");
+    app.listen(port, () => console.log(`Server running on port ${port}`));
+  })
+  .catch((err) => {
+    console.error("Failed to connect to DB:", err);
+    process.exit(1);
+  });

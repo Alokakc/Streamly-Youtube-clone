@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import styled from "styled-components";
-import axios from "axios";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { loginFailure, loginStart, loginSuccess } from "../redux/userSlice";
 import { auth, provider } from "../firebase";
 import { signInWithPopup } from "firebase/auth";
 import { useNavigate } from "react-router-dom";
+import api, { getErrorMessage } from "../api";
 
 const Container = styled.div`
   display: flex;
@@ -64,7 +64,7 @@ const Button = styled.button`
 
 const GoogleButtonText = styled.div`
   font-size: 14px;
-  font-weight: 500px;
+  font-weight: 500;
   color: ${({ theme }) => theme.text};
   padding-top: 4px;
 `;
@@ -96,51 +96,54 @@ const Hr = styled.hr`
 `;
 
 const SignIn = () => {
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const { loading } = useSelector((state) => state.user);
+
   // for signin
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
-
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    dispatch(loginStart());
-    try {
-      const res = await axios.post(
-        "api/auth/signin",
-        { email: loginEmail, password: loginPassword },
-        { withCredentials: true }
-      );
-      dispatch(loginSuccess(res.data));
-      navigate("/");
-    } catch (error) {
-      dispatch(loginFailure());
-    }
-  };
 
   // for signup
   const [registeredName, setRegisteredName] = useState("");
   const [registeredEmail, setRegisteredEmail] = useState("");
   const [registeredPassword, setRegisteredPassword] = useState("");
 
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    if (!loginEmail.trim() || !loginPassword) {
+      alert("Please enter your email and password.");
+      return;
+    }
+    dispatch(loginStart());
+    try {
+      const res = await api.post("/auth/signin", {
+        email: loginEmail,
+        password: loginPassword,
+      });
+      dispatch(loginSuccess(res.data));
+      navigate("/");
+    } catch (error) {
+      dispatch(loginFailure());
+      alert(getErrorMessage(error, "Sign in failed"));
+    }
+  };
+
   const signInWithGoogle = async () => {
     dispatch(loginStart());
-    signInWithPopup(auth, provider)
-      .then((result) => {
-        axios
-          .post("api/auth/google", {
-            name: result.user.displayName,
-            email: result.user.email,
-            img: result.user.photoURL,
-          })
-          .then((res) => {
-            dispatch(loginSuccess(res.data));
-            navigate("/");
-          });
-      })
-      .catch((error) => {
-        dispatch(loginFailure());
-      });
+    try {
+      const result = await signInWithPopup(auth, provider);
+      // Send Google's signed ID token; the server verifies it before trusting the email.
+      const idToken = await result.user.getIdToken();
+      const res = await api.post("/auth/google", { idToken });
+      dispatch(loginSuccess(res.data));
+      navigate("/");
+    } catch (error) {
+      dispatch(loginFailure());
+      if (error?.code !== "auth/popup-closed-by-user") {
+        alert(getErrorMessage(error, "Google sign in failed"));
+      }
+    }
   };
 
   const clearSignInForm = () => {
@@ -157,14 +160,16 @@ const SignIn = () => {
   const handleSignup = async (e) => {
     e.preventDefault();
     try {
-      const res = await axios.post(
-        "api/auth/signup",
-        { name: registeredName, email: registeredEmail, password: registeredPassword },
-        { withCredentials: true }
-      );
-      alert("User registered successfully!!!")
+      await api.post("/auth/signup", {
+        name: registeredName,
+        email: registeredEmail,
+        password: registeredPassword,
+      });
+      alert("Account created! You can sign in now.");
+      setLoginEmail(registeredEmail);
+      clearSignUpForm();
     } catch (error) {
-      alert("User already exists!!!")
+      alert(getErrorMessage(error, "Sign up failed"));
     }
   };
 
@@ -184,11 +189,13 @@ const SignIn = () => {
           onChange={(e) => setLoginPassword(e.target.value)}
         />
         <ButtonHolder>
-          <Button onClick={handleLogin}>Sign In</Button>
+          <Button onClick={handleLogin} disabled={loading}>
+            {loading ? "Signing in..." : "Sign In"}
+          </Button>
           <Button onClick={clearSignInForm}>Clear</Button>
         </ButtonHolder>
         <Hr/>
-        <Button onClick={signInWithGoogle}>
+        <Button onClick={signInWithGoogle} disabled={loading}>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             x="0px"

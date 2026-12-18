@@ -1,39 +1,38 @@
-import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import User from "../models/User.js";
 import asyncHandler from "express-async-handler";
-import jwt from "jsonwebtoken";
+import { setAuthCookie, cookieOptions } from "../utils/helpers.js";
+import { verifyFirebaseIdToken } from "../utils/verifyFirebaseToken.js";
 
 // @desc Register user
 // @route POST /api/auth/signup
 // @access public
 export const signup = asyncHandler(async (req, res) => {
-  const { name, email, password } = req.body;
+  const name = req.body.name?.trim();
+  const email = req.body.email?.trim().toLowerCase();
+  const { password } = req.body;
 
-  // Checking for missing parameter
   if (!name || !email || !password) {
     res.status(400);
     throw new Error("All fields are mandatory!");
   }
-
-  // Checking if the user already exist or not
-  const userAlreadyExist =
-    (await User.findOne({ name })) || (await User.findOne({ email }));
-  if (userAlreadyExist) {
+  if (password.length < 6) {
     res.status(400);
-    throw new Error("User already registered!");
+    throw new Error("Password must be at least 6 characters");
   }
 
-  // Hashing the password
-  const hashedPassword = await bcrypt.hash(password, 12);
+  if (await User.exists({ email })) {
+    res.status(400);
+    throw new Error("An account with this email already exists");
+  }
+  if (await User.exists({ name })) {
+    res.status(400);
+    throw new Error("That username is already taken");
+  }
 
-  // Creatintg a new user
-  const user = await User.create({
-    name,
-    email,
-    password: hashedPassword,
-  });
-  console.log("user created successfully");
+  const hashedPassword = await bcrypt.hash(password, 12);
+  const user = await User.create({ name, email, password: hashedPassword });
+
   res.status(201).json(user);
 });
 
@@ -41,96 +40,72 @@ export const signup = asyncHandler(async (req, res) => {
 // @route POST /api/auth/signin
 // @access public
 export const signin = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
+  const email = req.body.email?.trim().toLowerCase();
+  const { password } = req.body;
 
-  // Checking for missing parameter
   if (!email || !password) {
     res.status(400);
     throw new Error("All fields are mandatory!");
   }
 
-  // Checking if the user already exist or not
-  const user = await User.findOne({ email });
-  if (!user) {
-    res.status(404);
-    throw new Error("User not registered!");     
+  const user = await User.findOne({ email }).select("+password");
+
+  // Same answer for "no such user", "wrong password" and "Google-only account",
+  // so the endpoint can't be used to find out which emails are registered.
+  const isPasswordCorrect =
+    user?.password && (await bcrypt.compare(password, user.password));
+  if (!isPasswordCorrect) {
+    res.status(401);
+    throw new Error("Wrong email or password");
   }
 
-  // Checking the password
-  const isPasswordCorrect = await bcrypt.compare(password, user.password);
-
-  if (isPasswordCorrect) {
-    const accessToken = jwt.sign(
-      {
-        user: {
-          name: user.name,
-          email: user.email,
-          id: user._id,
-        },
-      },
-      process.env.ACCESS_TOKEN_SECRET,
-      { expiresIn: "24h" }
-    );
-
-    // const {password, ...otherDetails} = user._doc;
-    delete user._doc.password;
-
-    res
-      .cookie("access_token", accessToken, {
-        httpOnly: true,
-      })
-      .status(200)
-      .json(user);
-  } else {
-    res.status(400);
-    throw new Error("Wrong signin details");
-  }
+  setAuthCookie(res, user);
+  res.status(200).json(user);
 });
 
+// @desc Sign in / sign up with Google (Firebase)
+// @route POST /api/auth/google
+// @access public
 export const googleAuth = asyncHandler(async (req, res) => {
-  const user = await User.findOne({ email: req.body.email });
-  if (user) {
-    const accessToken = jwt.sign(
-      {
-        user: {
-          name: user.name,
-          email: user.email,
-          id: user._id,
-        },
-      },
-      process.env.ACCESS_TOKEN_SECRET,
-      { expiresIn: "2h" }
-    );
-    
-    res
-      .cookie("access_token", accessToken, {
-        httpOnly: true,
-      })
-      .status(200)
-      .json(user._doc);
-  } else {
-    const newUser = new User({
-      ...req.body,
-      fromGoogle:true
-    });
-    const savedUser = await newUser.save();
-    const accessToken = jwt.sign(
-      {
-        user: {
-          name: savedUser.name,
-          email: savedUser.email,
-          id: savedUser._id,
-        },
-      },
-      process.env.ACCESS_TOKEN_SECRET,
-      { expiresIn: "2h" }
-    );
-    
-    res
-      .cookie("access_token", accessToken, {
-        httpOnly: true,
-      })
-      .status(200)
-      .json(savedUser._doc);
+  let payload;
+  try {
+    payload = await verifyFirebaseIdToken(req.body.idToken);
+  } catch (err) {
+    res.status(401);
+    throw new Error("Google sign-in could not be verified");
   }
+
+  if (!payload.email || !payload.email_verified) {
+    res.status(401);
+    throw new Error("Your Google account email is not verified");
+  }
+
+  const email = payload.email.toLowerCase();
+  let user = await User.findOne({ email });
+
+  if (!user) {
+    // Usernames are unique, so add a suffix if the Google display name is taken.
+    const baseName = (payload.name || email.split("@")[0]).trim();
+    let name = baseName;
+    while (await User.exists({ name })) {
+      name = `${baseName}${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+    user = await User.create({
+      name,
+      email,
+      img: payload.picture,
+      fromGoogle: true,
+    });
+  }
+
+  setAuthCookie(res, user);
+  res.status(200).json(user);
 });
+
+// @desc Log out (clears the auth cookie)
+// @route POST /api/auth/logout
+// @access public
+export const logout = (req, res) => {
+  res.clearCookie("access_token", cookieOptions);
+  res.status(200).json({ message: "Logged out successfully" });
+};

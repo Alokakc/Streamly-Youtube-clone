@@ -1,0 +1,15 @@
+# Provider downloads
+.terraform/
+
+# State can contain secrets (e.g. the IAM access key) — never commit it
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Per-person variable overrides
+*.auto.tfvars
+terraform.tfvars
+
+# .terraform.lock.hcl SHOULD be committed (pins provider versions)

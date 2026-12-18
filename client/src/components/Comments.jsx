@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import styled from "styled-components";
+import { useNavigate } from "react-router-dom";
 import Comment from "./Comment";
 import { useSelector } from "react-redux";
-import axios from "axios";
+import api, { getErrorMessage } from "../api";
 
 const Container = styled.div``;
 
@@ -41,56 +42,68 @@ const Button = styled.button`
   text-align: center;
 `;
 
-const Comments = ({ videoId }) => {
+const Comments = ({ videoId, videoOwnerId }) => {
   const { currentUser } = useSelector((state) => state.user);
+  const navigate = useNavigate();
   const [comments, setComments] = useState([]);
   const [desc, setDesc] = useState("");
+  const [posting, setPosting] = useState(false);
 
-  const fetchComments = async () => {
+  const fetchComments = useCallback(async () => {
     try {
-      const res = await axios.get(
-        `http://localhost:5001/api/comments/${videoId}`
-      );
+      const res = await api.get(`/comments/${videoId}`);
       setComments(res.data);
-    } catch (error) {}
-  };
+    } catch (error) {
+      setComments([]);
+    }
+  }, [videoId]);
 
   useEffect(() => {
     fetchComments();
-  }, [videoId]);
+  }, [fetchComments]);
 
   const handleComment = async () => {
     if (!currentUser) {
-      alert("Either token is invalid or expired!!! Please login again.");
+      navigate("/signin");
+      return;
     }
+    // `posting` also guards the Enter key, so holding/pressing Enter can't post twice.
+    if (!desc.trim() || posting) return;
+
+    setPosting(true);
     try {
-      const res = await axios.post(
-        `http://localhost:5001/api/comments`,
-        {
-          desc,
-          videoId,
-        },
-        { withCredentials: true }
-      );
-    } catch (error) {}
-    setDesc("");
-    fetchComments(); 
+      await api.post("/comments", { desc, videoId });
+      setDesc("");
+      fetchComments();
+    } catch (error) {
+      alert(getErrorMessage(error, "Could not post your comment"));
+    } finally {
+      setPosting(false);
+    }
   };
 
   return (
     <Container>
       <NewComment>
-        <Avater src={currentUser?.img}></Avater>
+        {currentUser?.img && <Avater src={currentUser.img} alt=""></Avater>}
         <Input
           value={desc}
           onChange={(e) => setDesc(e.target.value)}
-          placeholder="Add a comment..."
+          onKeyDown={(e) => e.key === "Enter" && handleComment()}
+          placeholder={currentUser ? "Add a comment..." : "Sign in to comment"}
         ></Input>
-        <Button onClick={handleComment}>Comment</Button>  
+        <Button onClick={handleComment} disabled={posting}>
+          {posting ? "Posting..." : "Comment"}
+        </Button>
       </NewComment>
-      {comments.map((comment) => {
-        return <Comment key={comment._id} comment={comment} onDelete={fetchComments}/>;
-      })}
+      {comments.map((comment) => (
+        <Comment
+          key={comment._id}
+          comment={comment}
+          videoOwnerId={videoOwnerId}
+          onDelete={fetchComments}
+        />
+      ))}
     </Container>
   );
 };

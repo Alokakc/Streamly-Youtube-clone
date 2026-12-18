@@ -2,7 +2,6 @@ import { styled, createGlobalStyle, ThemeProvider } from "styled-components";
 import Menu from "./components/Menu";
 import Navbar from "./components/Navbar";
 import { darkTheme, lightTheme } from "./utils/Theme";
-import { useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Home from "./pages/Home";
 import Video from "./pages/Video";
@@ -66,15 +65,19 @@ function App() {
             <Wrapper>
               <Routes>
                 <Route path="/">
-                  <Route index element={<Home type="random" />} />
-                  <Route path="trends" element={<Home type="trend" />} />
-                  <Route path="subscriptions" element={<Home type="sub" />} />
+                  <Route index element={<Home key="random" type="random" />} />
+                  <Route path="trends" element={<Home key="trend" type="trend" />} />
+                  <Route path="subscriptions" element={<Home key="sub" type="sub" />} />
+                  <Route path="library" element={<Home key="library" type="library" />} />
+                  <Route path="history" element={<Home key="history" type="history" />} />
+                  <Route path="tag/:tag" element={<Home key="tag" type="tag" />} />
                   <Route path="search" element={<Search />} />
                   <Route path="signin" element={<SignIn />} />
                   <Route path="video">
                     <Route path=":id" element={<Video />} />
                   </Route>
                 </Route>
+                <Route path="*" element={<Home key="random" type="random" />} />
               </Routes>
             </Wrapper>
           </Main>

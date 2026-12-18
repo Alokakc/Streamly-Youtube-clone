@@ -1,9 +1,7 @@
 import Card from "./Card";
-import axios from "axios";
 import React, { useEffect, useState } from "react";
-import { useSelector } from "react-redux";
 import styled from "styled-components";
-
+import api from "../api";
 
 const Container = styled.div`
   flex: 2;
@@ -16,23 +14,34 @@ const Container = styled.div`
   scrollbar-width: none;
 `;
 
-const Recommendation = ({ tags }) => {
-    const [videos, setVideos] = useState([]);
-    const { currentVideo } = useSelector((state) => state.video);
-    useEffect(() => {
-        const fetchVideos = async () => {
-            const res = await axios.get(`http://localhost:5001/api/videos/tags?tags=${tags}`);           
-            setVideos(res.data);
-        };
-        fetchVideos();
-    }, [JSON.stringify(tags)]);
+const Recommendation = ({ tags, currentId }) => {
+  const [videos, setVideos] = useState([]);
+  const tagKey = (tags || []).join(",");
+
+  useEffect(() => {
+    if (!tagKey) {
+      setVideos([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get("/videos/tags", { params: { tags: tagKey } })
+      .then((res) => !cancelled && setVideos(res.data))
+      .catch(() => !cancelled && setVideos([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [tagKey]);
+
   return (
-    <Container>   
-        {videos.map((video) => {
-            return currentVideo._id != video._id && <Card type="small" key={video._id} video={video} />
-        })}
+    <Container>
+      {videos
+        .filter((video) => video._id !== currentId)
+        .map((video) => (
+          <Card type="small" key={video._id} video={video} />
+        ))}
     </Container>
-  )
+  );
 };
 
 export default Recommendation;
