@@ -46,6 +46,12 @@
   community.general.timezone:
     name: Etc/UTC
 
+- name: Create the journald drop-in directory (not shipped by Ubuntu)
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
 - name: Cap journald disk usage on the small root volume
   ansible.builtin.copy:
     dest: /etc/systemd/journald.conf.d/size.conf
