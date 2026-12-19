@@ -1,0 +1,35 @@
+---
+# AWS CLI v2: used at boot by streamly-fetch-config to read SSM parameters.
+
+- name: Check for an existing AWS CLI
+  ansible.builtin.command: /usr/local/bin/aws --version
+  register: awscli_version
+  changed_when: false
+  failed_when: false
+
+- name: Install AWS CLI v2
+  when: awscli_version.rc != 0
+  block:
+    - name: Download the installer
+      ansible.builtin.get_url:
+        url: "https://awscli.amazonaws.com/awscli-exe-linux-{{ 'aarch64' if ansible_architecture == 'aarch64' else 'x86_64' }}.zip"
+        dest: /tmp/awscliv2.zip
+        mode: "0644"
+
+    - name: Unpack the installer
+      ansible.builtin.unarchive:
+        src: /tmp/awscliv2.zip
+        dest: /tmp
+        remote_src: true
+
+    - name: Run the installer
+      ansible.builtin.command: /tmp/aws/install --update
+      changed_when: true
+
+    - name: Remove installer files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /tmp/awscliv2.zip
+        - /tmp/aws

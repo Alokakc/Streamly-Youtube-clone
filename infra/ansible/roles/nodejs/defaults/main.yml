@@ -1,0 +1,2 @@
+---
+nodejs_major_version: 22 # LTS; must match what the server is tested with

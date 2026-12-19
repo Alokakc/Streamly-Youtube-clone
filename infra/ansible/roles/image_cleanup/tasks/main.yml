@@ -1,0 +1,23 @@
+---
+# Last step before Packer snapshots the disk: remove everything specific to the
+# temporary build instance, so every instance launched from the image starts clean.
+
+- name: Clean the apt cache
+  ansible.builtin.apt:
+    clean: true
+
+- name: Remove shell history and temporary files
+  ansible.builtin.shell: |
+    rm -f /root/.bash_history /home/ubuntu/.bash_history
+    rm -rf /tmp/* /var/tmp/*
+  changed_when: true
+
+- name: Reset cloud-init so it runs again (user data, host keys) on every new instance
+  ansible.builtin.command: cloud-init clean --logs --machine-id
+  changed_when: true
+
+# Must stay LAST: after this, new SSH connections to the build instance fail.
+- name: Remove Packer's temporary SSH key (instances are accessed via Session Manager)
+  ansible.builtin.file:
+    path: /home/ubuntu/.ssh/authorized_keys
+    state: absent

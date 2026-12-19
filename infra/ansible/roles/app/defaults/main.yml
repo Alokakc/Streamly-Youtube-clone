@@ -1,0 +1,6 @@
+---
+app_user: streamly
+app_home: /opt/streamly
+app_dir: /opt/streamly/server
+app_config_dir: /etc/streamly
+app_service: streamly-api

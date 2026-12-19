@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+#
+# Builds {{ app_config_dir }}/app.env from SSM Parameter Store at service start:
+# plain configuration plus decrypted SecureString secrets (MONGO, JWT secret).
+# Runs as root (ExecStartPre=+), the app itself runs as "{{ app_user }}".
+set -euo pipefail
+
+# Written by EC2 user data: AWS_REGION and SSM_CONFIG_PATH (e.g. /streamly/dev/app)
+source {{ app_config_dir }}/bootstrap.env
+
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+
+/usr/local/bin/aws ssm get-parameters-by-path \
+  --region "$AWS_REGION" \
+  --path "$SSM_CONFIG_PATH" \
+  --recursive \
+  --with-decryption \
+  --query 'Parameters[].[Name,Value]' \
+  --output text |
+while IFS=$'\t' read -r name value; do
+  printf '%s=%s\n' "${name##*/}" "$value"
+done > "$tmp"
+
+# Fail fast (and visibly in journald) instead of starting a half-configured app.
+for key in MONGO ACCESS_TOKEN_SECRET S3_BUCKET_NAME AWS_REGION CLIENT_URL; do
+  if ! grep -q "^${key}=" "$tmp"; then
+    echo "streamly-fetch-config: ${key} missing under ${SSM_CONFIG_PATH}" >&2
+    exit 1
+  fi
+done
+
+install -m 0640 -o root -g {{ app_user }} "$tmp" {{ app_config_dir }}/app.env
+echo "streamly-fetch-config: wrote $(wc -l < {{ app_config_dir }}/app.env) settings"

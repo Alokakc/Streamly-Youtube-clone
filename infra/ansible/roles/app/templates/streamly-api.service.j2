@@ -1,0 +1,37 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Streamly API (Node.js)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User={{ app_user }}
+Group={{ app_user }}
+WorkingDirectory={{ app_dir }}
+
+# "+" = run with full privileges (reads secrets, writes /etc/streamly/app.env)
+ExecStartPre=+/usr/local/bin/streamly-fetch-config
+EnvironmentFile=-{{ app_config_dir }}/app.env
+ExecStart=/usr/bin/node index.js
+
+Restart=always
+RestartSec=5
+# Matches the app's graceful shutdown and the ALB deregistration delay.
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Sandboxing: the app can't write anywhere on disk or gain privileges.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

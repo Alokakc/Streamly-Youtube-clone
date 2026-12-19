@@ -1,0 +1,30 @@
+---
+# Builds the golden image for the Streamly API. Run by Packer against a
+# temporary EC2 instance; the result is saved as an AMI.
+#
+# The image gets the OS, runtime and the app, but NO configuration or secrets:
+# each instance pulls those from SSM Parameter Store when it boots.
+#
+# Required extra vars (passed by Packer):
+#   app_archive  local path of server.tar.gz (git archive of server/)
+#   app_version  git commit sha of that archive
+
+- name: Build Streamly API image
+  hosts: all
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Check required variables
+      ansible.builtin.assert:
+        that:
+          - app_archive is defined
+          - app_version is defined
+        fail_msg: "Pass app_archive and app_version (Packer does this)."
+
+  roles:
+    - role: common
+    - role: awscli
+    - role: nodejs
+    - role: app
+    - role: image_cleanup
