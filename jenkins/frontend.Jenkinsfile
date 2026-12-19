@@ -68,9 +68,13 @@ pipeline {
         dir('client') {
           // The Firebase web key is public by design (it ends up in the bundle anyway),
           // but it's kept out of git and read from SSM at build time.
+          // set +x: Jenkins echoes every command; keep the key's value out of the log.
           sh '''
-            VITE_API_KEY="$(aws ssm get-parameter --name /streamly/dev/web/VITE_API_KEY --query Parameter.Value --output text)" \
-              npm run build
+            set +x
+            VITE_API_KEY="$(aws ssm get-parameter --name /streamly/dev/web/VITE_API_KEY --query Parameter.Value --output text)"
+            export VITE_API_KEY
+            echo "VITE_API_KEY loaded from SSM (${#VITE_API_KEY} chars)"
+            npm run build
           '''
         }
       }
