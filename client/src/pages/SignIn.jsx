@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import styled from "styled-components";
 import { useDispatch, useSelector } from "react-redux";
 import { loginFailure, loginStart, loginSuccess } from "../redux/userSlice";
@@ -35,10 +35,6 @@ const Title = styled.h1`
   font-size: 24px;
 `;
 
-const SubTitle = styled.h2`
-  font-size: 20px;
-  font-weight: 300;
-`;
 
 const Input = styled.input`
   border: 1px solid ${({ theme }) => theme.soft};

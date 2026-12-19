@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import styled from "styled-components";
 import { useNavigate } from "react-router-dom";
 import Comment from "./Comment";
@@ -53,7 +53,7 @@ const Comments = ({ videoId, videoOwnerId }) => {
     try {
       const res = await api.get(`/comments/${videoId}`);
       setComments(res.data);
-    } catch (error) {
+    } catch {
       setComments([]);
     }
   }, [videoId]);

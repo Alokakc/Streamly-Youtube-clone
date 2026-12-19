@@ -1,4 +1,3 @@
-import React from "react";
 import styled from "styled-components";
 import logo from "../img/logo-3.png";
 import HomeIcon from "@mui/icons-material/Home";

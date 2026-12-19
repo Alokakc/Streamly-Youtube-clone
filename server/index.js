@@ -26,6 +26,14 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cookieParser());
 
+// Health check for the load balancer: 200 only when this server can reach the
+// database, so the ALB stops sending traffic to an instance that lost MongoDB.
+app.get("/api/health", (req, res) => {
+  const dbUp = mongoose.connection.readyState === 1;
+  res.set("Cache-Control", "no-store");
+  res.status(dbUp ? 200 : 503).json({ status: dbUp ? "ok" : "degraded", db: dbUp });
+});
+
 // Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
@@ -46,7 +54,22 @@ mongoose
   .connect(process.env.MONGO)
   .then(() => {
     console.log("Connected to DB!");
-    app.listen(port, () => console.log(`Server running on port ${port}`));
+    const server = app.listen(port, () => console.log(`Server running on port ${port}`));
+
+    // Graceful shutdown: when the Auto Scaling group replaces this instance,
+    // systemd sends SIGTERM. Stop accepting connections, let in-flight requests
+    // finish, then close the database connection.
+    const shutdown = (signal) => {
+      console.log(`${signal} received, shutting down gracefully`);
+      server.close(async () => {
+        await mongoose.connection.close();
+        process.exit(0);
+      });
+      // Don't hang forever if a connection never closes.
+      setTimeout(() => process.exit(1), 25_000).unref();
+    };
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+    process.on("SIGINT", () => shutdown("SIGINT"));
   })
   .catch((err) => {
     console.error("Failed to connect to DB:", err);

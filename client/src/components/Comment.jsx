@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import styled from "styled-components";
 import { format } from "timeago.js";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
