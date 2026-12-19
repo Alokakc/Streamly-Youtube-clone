@@ -6,6 +6,33 @@
 
 ---
 
+## ☁️ Deployment on AWS (DevOps)
+
+The app is deployed to AWS **fully automated, with no manual console clicks**: infrastructure as code, immutable server images, and CI/CD pipelines.
+
+| Tool | Role |
+|---|---|
+| **Terraform** | All AWS infrastructure: VPC, NAT, ALB, Auto Scaling group, CloudFront, S3, IAM, SSM. Remote S3 state with locking, reusable modules |
+| **Packer + Ansible** | "Golden" Ubuntu 24.04 server images (AMIs) with the API baked in. Ansible roles: hardening, Node.js, the app, systemd service |
+| **Jenkins** | 4 pipelines (infra, backend, frontend, release), configured 100% as code (JCasC + Job DSL), running in Docker |
+| **AWS SSM Parameter Store** | Runtime config and encrypted secrets. Nothing secret in git, in Terraform state or in build logs |
+
+```mermaid
+flowchart LR
+  user([Browser]) -->|HTTPS| cf[CloudFront]
+  cf -->|"/* (static app)"| s3web[(S3 web bucket<br/>private, OAC)]
+  cf -->|"/api/* (never cached)"| alb[ALB<br/>public subnets]
+  alb --> asg[Auto Scaling group 1-3<br/>Ubuntu, private subnets]
+  asg -->|NAT| atlas[(MongoDB Atlas)]
+  asg -->|VPC endpoint| s3media[(S3 media bucket)]
+  user -. "pre-signed upload / stream" .-> s3media
+```
+
+- **Architecture and design decisions:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **How to deploy, operate and tear down:** [docs/RUNBOOK.md](docs/RUNBOOK.md)
+
+---
+
 ## 🛠 Tech Stack
 
 ### 🌐 Frontend (`/client`)
@@ -60,7 +87,15 @@ root
 │   ├── models
 │   ├── routes
 │   └── utils           # S3 client, Google token check, helpers
-└── Readme
+├── infra
+│   ├── terraform       # bootstrap, ci (Jenkins IAM), modules/, envs/dev/{foundation,platform}
+│   ├── packer          # golden AMI template
+│   ├── ansible         # roles baked into the AMI
+│   └── jenkins         # Jenkins controller + agent (Docker, JCasC)
+├── jenkins             # the 4 Jenkinsfiles + their scripts
+├── scripts             # one-off admin scripts (secrets into SSM)
+├── docs                # architecture + runbook
+└── README.md
 ```
 
 #### `/client/.env`
