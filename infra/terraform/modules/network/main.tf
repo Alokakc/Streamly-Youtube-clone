@@ -18,6 +18,9 @@ locals {
   private_cidrs = [for i in range(var.az_count) : cidrsubnet(var.vpc_cidr, 8, i + 10)]
 
   nat_count = var.single_nat_gateway ? 1 : var.az_count
+
+  create_eips        = length(var.nat_eip_allocation_ids) == 0
+  nat_allocation_ids = local.create_eips ? aws_eip.nat[*].id : var.nat_eip_allocation_ids
 }
 
 resource "aws_vpc" "this" {
@@ -77,7 +80,7 @@ resource "aws_route_table_association" "public" {
 # ---------- NAT: lets private servers reach the internet (Atlas, OS updates) ----------
 
 resource "aws_eip" "nat" {
-  count  = local.nat_count
+  count  = local.create_eips ? local.nat_count : 0
   domain = "vpc"
   tags   = { Name = "${var.name}-nat-${local.azs[count.index]}" }
 
@@ -87,7 +90,7 @@ resource "aws_eip" "nat" {
 resource "aws_nat_gateway" "this" {
   count = local.nat_count
 
-  allocation_id = aws_eip.nat[count.index].id
+  allocation_id = local.nat_allocation_ids[count.index]
   subnet_id     = aws_subnet.public[count.index].id
   tags          = { Name = "${var.name}-${local.azs[count.index]}" }
 

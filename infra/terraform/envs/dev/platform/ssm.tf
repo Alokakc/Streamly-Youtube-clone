@@ -1,0 +1,43 @@
+# Non-secret configuration, read by every API instance at boot
+# (/usr/local/bin/streamly-fetch-config turns the path into an env file).
+#
+# The two SECRETS live under the same path but are NOT managed here, so they
+# never appear in Terraform state or code. They are written once with
+# scripts/put-app-secrets.sh (SecureString, encrypted with KMS):
+#   /streamly/dev/app/MONGO
+#   /streamly/dev/app/ACCESS_TOKEN_SECRET
+
+locals {
+  app_config = {
+    NODE_ENV            = "production"
+    PORT                = "5001"
+    AWS_REGION          = var.aws_region
+    S3_BUCKET_NAME      = local.foundation.media_bucket_name
+    CLIENT_URL          = "https://${module.cdn.domain_name}"
+    FIREBASE_PROJECT_ID = var.firebase_project_id
+  }
+
+  # Values the pipelines need (bucket to upload to, ASG to refresh, URL to test).
+  deploy_info = {
+    web_bucket      = local.foundation.web_bucket_name
+    distribution_id = module.cdn.distribution_id
+    app_url         = "https://${module.cdn.domain_name}"
+    asg_name        = "${local.name}-api"
+  }
+}
+
+resource "aws_ssm_parameter" "app_config" {
+  for_each = local.app_config
+
+  name  = "${local.config_ssm_path}/${each.key}"
+  type  = "String"
+  value = each.value
+}
+
+resource "aws_ssm_parameter" "deploy_info" {
+  for_each = local.deploy_info
+
+  name  = "${local.ssm_prefix}/deploy/${each.key}"
+  type  = "String"
+  value = each.value
+}

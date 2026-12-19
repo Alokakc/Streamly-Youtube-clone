@@ -13,7 +13,7 @@ terraform {
   # variables, which is why the name is written out here.
   backend "s3" {
     bucket       = "streamly-tfstate-986281582021"
-    key          = "envs/dev/terraform.tfstate"
+    key          = "envs/dev/foundation.tfstate"
     region       = "ap-south-1"
     encrypt      = true
     use_lockfile = true # lock file next to the state in S3, no DynamoDB table needed

@@ -25,6 +25,17 @@ variable "az_count" {
   }
 }
 
+variable "nat_eip_allocation_ids" {
+  description = <<-EOT
+    Existing Elastic IP allocation ids for the NAT Gateway(s), one per NAT.
+    Pass long-lived EIPs (from the foundation stack) so the outbound IP stays the
+    same across platform rebuilds, e.g. for the MongoDB Atlas allowlist.
+    Empty: the module creates its own EIPs.
+  EOT
+  type        = list(string)
+  default     = []
+}
+
 variable "single_nat_gateway" {
   description = <<-EOT
     true: one NAT Gateway shared by all private subnets (cheaper, ~$1.35/day).

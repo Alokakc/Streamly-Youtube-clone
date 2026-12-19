@@ -17,7 +17,7 @@ output "private_subnet_ids" {
 }
 
 output "nat_public_ips" {
-  description = "Outbound IPs of the private servers. Allow these (and only these) in MongoDB Atlas Network Access."
+  description = "Outbound IPs of the private servers (only when the module created the EIPs)."
   value       = aws_eip.nat[*].public_ip
 }
 

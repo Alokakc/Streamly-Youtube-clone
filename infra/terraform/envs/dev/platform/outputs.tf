@@ -1,0 +1,21 @@
+output "app_url" {
+  description = "Open this in the browser."
+  value       = "https://${module.cdn.domain_name}"
+}
+
+output "cloudfront_distribution_id" {
+  value = module.cdn.distribution_id
+}
+
+output "alb_dns_name" {
+  description = "Direct requests must get 403 (only CloudFront is allowed)."
+  value       = module.alb.alb_dns_name
+}
+
+output "asg_name" {
+  value = module.compute.asg_name
+}
+
+output "vpc_id" {
+  value = module.network.vpc_id
+}
