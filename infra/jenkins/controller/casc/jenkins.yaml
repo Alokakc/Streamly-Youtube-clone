@@ -1,0 +1,108 @@
+# Jenkins Configuration as Code. Secrets are never in this file: they are read
+# at startup from files mounted by docker compose (/run/secrets/...), which
+# infra/jenkins/setup.sh generates and which are git-ignored.
+
+jenkins:
+  systemMessage: "Streamly CI/CD. Everything here is defined in infra/jenkins (JCasC)."
+  numExecutors: 0 # the controller only orchestrates; builds run on the agent
+  mode: EXCLUSIVE
+
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${readFile:/run/secrets/jenkins_admin_password}"
+
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+  nodes:
+    - permanent:
+        name: "tools-agent"
+        labelString: "tools"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 2
+        mode: EXCLUSIVE
+        launcher:
+          ssh:
+            host: "agent"
+            port: 22
+            credentialsId: "agent-ssh-key"
+            javaPath: "/opt/java/openjdk/bin/java"
+            launchTimeoutSeconds: 60
+            maxNumRetries: 10
+            retryWaitTime: 15
+            # The agent lives on the private docker compose network only.
+            sshHostKeyVerificationStrategy: "nonVerifyingKeyVerificationStrategy"
+
+unclassified:
+  location:
+    url: "http://localhost:8080/"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - basicSSHUserPrivateKey:
+              scope: SYSTEM
+              id: "agent-ssh-key"
+              username: "jenkins"
+              description: "Controller -> build agent"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${readFile:/run/secrets/agent_ssh_key}"
+          # The streamly-jenkins IAM user: it can only assume the per-pipeline roles.
+          - string:
+              scope: GLOBAL
+              id: "aws-access-key-id"
+              description: "streamly-jenkins access key id"
+              secret: "${readFile:/run/secrets/aws_access_key_id}"
+          - string:
+              scope: GLOBAL
+              id: "aws-secret-access-key"
+              description: "streamly-jenkins secret access key"
+              secret: "${readFile:/run/secrets/aws_secret_access_key}"
+
+# The four pipelines, each reading its Jenkinsfile from GitHub (master).
+jobs:
+  - script: |
+      def repo = 'https://github.com/Alokakc/Streamly-Youtube-clone.git'
+      def pipelines = [
+        infra   : 'Terraform: plan / apply / destroy the foundation or platform stack',
+        backend : 'API: build the golden AMI (Packer + Ansible), roll it out, or roll back',
+        frontend: 'React app: build and upload to the web bucket behind CloudFront',
+        release : 'Full release in order: backend image -> platform apply -> frontend',
+      ]
+      // Same parameters as in the Jenkinsfiles, declared here too so they exist
+      // before a job's first run (otherwise the first triggered run drops them).
+      def params = [
+        infra: {
+          choiceParam('STACK', ['platform', 'foundation'], 'Which Terraform stack')
+          choiceParam('ACTION', ['plan', 'apply', 'destroy'], 'plan is always safe')
+          stringParam('CONFIRM_DESTROY', '', 'For destroy only: type streamly-dev-<STACK>')
+        },
+        backend: {
+          stringParam('ROLLBACK_TO_AMI', '', 'Optional: an existing streamly-api AMI id to roll back to (skips the build)')
+        },
+      ]
+      pipelines.each { name, text ->
+        pipelineJob('streamly-' + name) { // concatenation, not GString: JCasC substitutes dollar-brace itself
+          description(text)
+          logRotator { numToKeep(30) }
+          if (params[name]) { parameters(params[name]) }
+          definition {
+            cpsScm {
+              scm {
+                git {
+                  remote { url(repo) }
+                  branch('*/master')
+                }
+              }
+              scriptPath('jenkins/' + name + '.Jenkinsfile')
+              lightweight(true)
+            }
+          }
+        }
+      }

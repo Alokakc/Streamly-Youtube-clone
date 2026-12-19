@@ -1,0 +1,49 @@
+# Local Jenkins: controller + one build agent.
+#
+#   cd infra/jenkins
+#   ./setup.sh                 # once: generates secrets/ and .env (git-ignored)
+#   docker compose up -d --build
+#   open http://localhost:8080 (user: admin, password: secrets/jenkins_admin_password)
+
+name: streamly-jenkins
+
+services:
+  controller:
+    build: ./controller
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080" # only reachable from this laptop, not from the network
+    volumes:
+      - jenkins_home:/var/jenkins_home
+    secrets:
+      - jenkins_admin_password
+      - agent_ssh_key
+      - aws_access_key_id
+      - aws_secret_access_key
+    mem_limit: 1536m
+    depends_on:
+      - agent
+
+  agent:
+    build: ./agent
+    restart: unless-stopped
+    environment:
+      # Public half of the controller's SSH key (from .env, written by setup.sh)
+      JENKINS_AGENT_SSH_PUBKEY: ${JENKINS_AGENT_SSH_PUBKEY:?run ./setup.sh first}
+    volumes:
+      - agent_work:/home/jenkins/agent
+    mem_limit: 2048m
+
+volumes:
+  jenkins_home: # jobs, build history, plugins state: survives container rebuilds
+  agent_work:
+
+secrets:
+  jenkins_admin_password:
+    file: ./secrets/jenkins_admin_password
+  agent_ssh_key:
+    file: ./secrets/agent_ssh_key
+  aws_access_key_id:
+    file: ./secrets/aws_access_key_id
+  aws_secret_access_key:
+    file: ./secrets/aws_secret_access_key

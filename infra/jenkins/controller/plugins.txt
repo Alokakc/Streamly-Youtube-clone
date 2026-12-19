@@ -1,0 +1,20 @@
+# Configuration as code
+configuration-as-code
+job-dsl
+
+# Pipelines
+workflow-aggregator
+pipeline-stage-view
+pipeline-utility-steps
+git
+
+# Agents and credentials
+ssh-slaves
+ssh-credentials
+plain-credentials
+credentials-binding
+
+# Quality of life
+timestamper
+ansicolor
+ws-cleanup
