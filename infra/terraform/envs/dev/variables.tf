@@ -10,8 +10,14 @@ variable "project" {
   default     = "streamly"
 }
 
+variable "environment" {
+  description = "Environment name, used in tags (and later in resource names)."
+  type        = string
+  default     = "dev"
+}
+
 variable "cors_allowed_origins" {
-  description = "Web origins allowed to upload to / play from the bucket directly in the browser."
+  description = "Origins allowed to upload to / play from the media bucket. The CloudFront URL is added once it exists."
   type        = list(string)
   default     = ["http://localhost:5173"]
 }

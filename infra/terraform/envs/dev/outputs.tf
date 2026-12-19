@@ -3,7 +3,7 @@ output "aws_region" {
 }
 
 output "s3_bucket_name" {
-  value = aws_s3_bucket.media.bucket
+  value = module.storage.media_bucket_name
 }
 
 output "local_dev_access_key_id" {
@@ -12,5 +12,5 @@ output "local_dev_access_key_id" {
 
 output "local_dev_secret_access_key" {
   value     = aws_iam_access_key.local_dev.secret
-  sensitive = true # hidden in normal output; read with `terraform output -raw local_dev_secret_access_key`
+  sensitive = true # read with `terraform output -raw local_dev_secret_access_key`
 }

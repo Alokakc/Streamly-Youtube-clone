@@ -1,13 +1,11 @@
-# Videos and thumbnails. The browser uploads and plays files with short-lived
-# pre-signed URLs from the API, so the bucket itself stays completely private.
+# Media bucket: videos and thumbnails. The browser uploads and plays files with
+# short-lived pre-signed URLs from the API, so the bucket itself stays private.
+
+data "aws_caller_identity" "current" {}
 
 resource "aws_s3_bucket" "media" {
-  # Bucket names are global across all of AWS; the account id keeps it unique.
-  bucket = "${var.project}-media-${data.aws_caller_identity.current.account_id}"
-
-  # Lets `terraform destroy` delete the bucket even when it still has videos in it,
-  # so the whole project can be torn down in one command.
-  force_destroy = true
+  bucket        = "${var.name_prefix}-media-${data.aws_caller_identity.current.account_id}"
+  force_destroy = var.force_destroy
 }
 
 resource "aws_s3_bucket_public_access_block" "media" {
@@ -23,7 +21,7 @@ resource "aws_s3_bucket_ownership_controls" "media" {
   bucket = aws_s3_bucket.media.id
 
   rule {
-    object_ownership = "BucketOwnerEnforced" # ACLs off; access is controlled by IAM only
+    object_ownership = "BucketOwnerEnforced" # ACLs off; access only through IAM
   }
 }
 
@@ -37,8 +35,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "media" {
   }
 }
 
-# Without this, the browser blocks the PUT (upload) and GET (playback) requests
-# that go straight from the React app to S3.
+# Without this the browser blocks the direct PUT (upload) and GET (playback) to S3.
 resource "aws_s3_bucket_cors_configuration" "media" {
   bucket = aws_s3_bucket.media.id
 
