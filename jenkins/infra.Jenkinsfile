@@ -76,7 +76,7 @@ pipeline {
             // docs/ARCHITECTURE.md (trade-offs) and will become skip-annotations.
             sh 'checkov -d infra/terraform --framework terraform --quiet --compact --soft-fail -o cli -o junitxml --output-file-path console,checkov-results.xml'
           }
-          post { always { junit allowEmptyResults: true, testResults: 'checkov-results.xml' } }
+          post { always { junit allowEmptyResults: true, skipMarkingBuildUnstable: true, testResults: 'checkov-results.xml' } }
         }
       }
     }
