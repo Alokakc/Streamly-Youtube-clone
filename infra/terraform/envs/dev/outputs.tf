@@ -2,6 +2,11 @@ output "aws_region" {
   value = var.aws_region
 }
 
+output "nat_public_ips" {
+  description = "Add these to MongoDB Atlas Network Access (instead of 0.0.0.0/0)."
+  value       = module.network.nat_public_ips
+}
+
 output "s3_bucket_name" {
   value = module.storage.media_bucket_name
 }
