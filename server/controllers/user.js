@@ -31,7 +31,7 @@ export const updateUser = asyncHandler(async (req, res) => {
   const updatedUser = await User.findByIdAndUpdate(
     req.params.id,
     { $set: updates },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
   res.status(200).json(updatedUser);
 });
@@ -99,7 +99,7 @@ const react = (add, remove) =>
     const video = await Video.findByIdAndUpdate(
       req.params.videoId,
       { $addToSet: { [add]: userId }, $pull: { [remove]: userId } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!video) {
       res.status(404);
