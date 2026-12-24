@@ -170,10 +170,16 @@ resource "aws_launch_template" "app" {
     http_put_response_hop_limit = 1
   }
 
-  # t3 defaults to "unlimited" CPU credits, which can bill extra. Standard
-  # throttles instead of charging.
+  # "standard" throttles a busy t3 to its baseline (10% on t3.micro) instead of
+  # billing for extra CPU; "unlimited" bills surplus usage but never throttles.
   credit_specification {
-    cpu_credits = "standard"
+    cpu_credits = var.cpu_credits
+  }
+
+  # Detailed monitoring = 1-minute EC2 metrics, so scaling reacts in minutes
+  # instead of ~15 (basic monitoring publishes every 5 minutes).
+  monitoring {
+    enabled = var.detailed_monitoring
   }
 
   block_device_mappings {

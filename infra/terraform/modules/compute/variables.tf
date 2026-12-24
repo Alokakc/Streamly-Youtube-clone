@@ -51,6 +51,23 @@ variable "cpu_target_percent" {
   default     = 60
 }
 
+variable "cpu_credits" {
+  description = "t3 CPU credit mode: standard (throttle, no extra cost) or unlimited (no throttling, surplus billed)."
+  type        = string
+  default     = "standard"
+
+  validation {
+    condition     = contains(["standard", "unlimited"], var.cpu_credits)
+    error_message = "cpu_credits must be standard or unlimited."
+  }
+}
+
+variable "detailed_monitoring" {
+  description = "Publish EC2 metrics every minute instead of every 5 minutes (small extra cost)."
+  type        = bool
+  default     = false
+}
+
 variable "ami_ssm_parameter" {
   description = "SSM parameter holding the current golden AMI id (written by the backend pipeline)."
   type        = string

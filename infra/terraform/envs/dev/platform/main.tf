@@ -74,6 +74,10 @@ module "compute" {
   max_size         = var.asg_max_size
   desired_capacity = var.asg_desired_capacity
 
+  cpu_target_percent  = var.cpu_target_percent
+  cpu_credits         = var.cpu_credits
+  detailed_monitoring = var.detailed_monitoring
+
   ami_ssm_parameter = local.ami_ssm_parameter
   config_ssm_path   = local.config_ssm_path
   media_bucket_arn  = local.foundation.media_bucket_arn
