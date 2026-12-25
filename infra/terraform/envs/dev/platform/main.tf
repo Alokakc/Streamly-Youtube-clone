@@ -98,11 +98,13 @@ module "cdn" {
   web_bucket_name                 = local.foundation.web_bucket_name
   web_bucket_arn                  = local.foundation.web_bucket_arn
   web_bucket_regional_domain_name = local.foundation.web_bucket_regional_domain_name
-  origin_domain_name              = local.origin_domain
-  aliases                         = [local.foundation.domain_name]
-  acm_certificate_arn             = local.foundation.cdn_certificate_arn
-  origin_verify_header_value      = random_password.origin_verify.result
-
-  # CloudFront validates the ALB's certificate by name: the record must exist.
-  depends_on = [aws_route53_record.origin]
+  # From the DNS record itself (not the plain name), so CloudFront is created
+  # only after origin.<domain> exists: it verifies the ALB's certificate by that
+  # name. Deliberately NOT a module-level depends_on: that would defer every data
+  # source inside the module (the managed cache policies) to apply time and
+  # break the plan ("Provider produced inconsistent final plan").
+  origin_domain_name         = trimsuffix(aws_route53_record.origin.fqdn, ".")
+  aliases                    = [local.foundation.domain_name]
+  acm_certificate_arn        = local.foundation.cdn_certificate_arn
+  origin_verify_header_value = random_password.origin_verify.result
 }
