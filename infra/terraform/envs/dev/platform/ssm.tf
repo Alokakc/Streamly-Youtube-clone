@@ -13,7 +13,7 @@ locals {
     PORT                = "5001"
     AWS_REGION          = var.aws_region
     S3_BUCKET_NAME      = local.foundation.media_bucket_name
-    CLIENT_URL          = "https://${module.cdn.domain_name}"
+    CLIENT_URL          = "https://${local.app_domain}"
     FIREBASE_PROJECT_ID = var.firebase_project_id
   }
 
@@ -21,7 +21,7 @@ locals {
   deploy_info = {
     web_bucket      = local.foundation.web_bucket_name
     distribution_id = module.cdn.distribution_id
-    app_url         = "https://${module.cdn.domain_name}"
+    app_url         = "https://${local.app_domain}"
     asg_name        = "${local.name}-api"
   }
 }

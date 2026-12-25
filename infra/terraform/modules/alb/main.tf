@@ -24,7 +24,7 @@ data "aws_ec2_managed_prefix_list" "cloudfront" {
 
 resource "aws_security_group" "alb" {
   name        = "${var.name}-alb"
-  description = "ALB: HTTP from CloudFront only"
+  description = "ALB: HTTPS from CloudFront only"
   vpc_id      = var.vpc_id
 
   tags = { Name = "${var.name}-alb" }
@@ -32,10 +32,10 @@ resource "aws_security_group" "alb" {
 
 resource "aws_vpc_security_group_ingress_rule" "from_cloudfront" {
   security_group_id = aws_security_group.alb.id
-  description       = "HTTP from CloudFront edge locations only"
+  description       = "HTTPS from CloudFront edge locations only"
   ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
+  from_port         = 443
+  to_port           = 443
   prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront.id
 }
 
@@ -76,10 +76,15 @@ resource "aws_lb_target_group" "api" {
   }
 }
 
-resource "aws_lb_listener" "http" {
+# HTTPS only; there is no port-80 listener at all. (The CloudFront prefix list
+# counts as ~55 security group rules, so opening a second port for it would
+# also exceed the default 60-rule limit.)
+resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.this.arn
-  port              = 80
-  protocol          = "HTTP"
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06" # TLS 1.2 + 1.3 only
+  certificate_arn   = var.certificate_arn
 
   # Anything that did NOT come through our CloudFront distribution.
   default_action {
@@ -93,7 +98,7 @@ resource "aws_lb_listener" "http" {
 }
 
 resource "aws_lb_listener_rule" "from_cloudfront" {
-  listener_arn = aws_lb_listener.http.arn
+  listener_arn = aws_lb_listener.https.arn
   priority     = 1
 
   condition {

@@ -50,14 +50,14 @@ Open <http://localhost:8080>, sign in as `admin` with the password from
 | 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Buckets, NAT Elastic IP. Approve the plan |
 | 2 | (manual) | | MongoDB Atlas -> Network Access: add the **`nat_public_ip`** output of step 1 |
 | 3 | `streamly-release` | | backend AMI -> platform apply (approve the plan) -> frontend. ~25 min |
-| 4 | (manual) | | Firebase console -> Authentication -> Settings -> Authorized domains: add the CloudFront domain (`app_url` without `https://`) for Google sign-in |
+| 4 | (manual, **once**) | | Firebase console -> Authentication -> Settings -> Authorized domains: add `streamlyhub.click` for Google sign-in |
 
 The app URL is the `app_url` output, also stored in SSM `/streamly/dev/deploy/app_url`.
 
 Check it:
 
 ```bash
-curl -s https://<id>.cloudfront.net/api/health    # {"status":"ok","db":true}
+curl -s https://streamlyhub.click/api/health    # {"status":"ok","db":true}
 ```
 
 ## 3. Day-to-day
@@ -103,7 +103,8 @@ cat /opt/streamly/VERSION                          # which git SHA this image ru
 | 502/504 from CloudFront | No healthy target | EC2 -> Target groups -> `streamly-dev-api` -> health; `journalctl -u streamly-api` on the instance |
 | Service won't start, log says `streamly-fetch-config: MONGO missing under ...` | SSM secrets not set | `bash scripts/put-app-secrets.sh dev` |
 | `streamly-infra` platform apply fails at Preflight | No AMI or no secrets yet | Run `streamly-backend` / `put-app-secrets.sh` first (the release job does the AMI) |
-| Google sign-in popup fails (`auth/unauthorized-domain`) | CloudFront domain not authorized in Firebase | Step 2.4. The domain changes each time the platform is recreated |
+| Google sign-in popup fails (`auth/unauthorized-domain`) | `streamlyhub.click` not authorized in Firebase | Step 2.4 (once) |
+| Browser shows a certificate error, or the site doesn't resolve | Platform not up (the DNS records belong to it), or DNS still propagating after an apply | Wait a few minutes; `nslookup streamlyhub.click` should return CloudFront addresses |
 | Video upload fails with a CORS error | Media bucket CORS doesn't allow the origin | `cors_allowed_origins` in the foundation stack |
 | Jenkins node `tools-agent` offline | Agent container down | `docker compose ps`, `docker compose logs agent` |
 
@@ -113,7 +114,7 @@ cat /opt/streamly/VERSION                          # which git SHA this image ru
 
 - `streamly-infra`: `STACK=platform`, `ACTION=destroy`, `CONFIRM_DESTROY=streamly-dev-platform`
 
-Next session: run `streamly-release` again. The CloudFront URL will be new, so repeat step 2.4.
+Next session: run `streamly-release` again. The URL stays `https://streamlyhub.click`.
 
 **Final teardown** (everything):
 
@@ -129,5 +130,7 @@ Next session: run `streamly-release` again. The CloudFront URL will be new, so r
    ```
 4. Stop Jenkins: `cd infra/jenkins && docker compose down -v`
 5. MongoDB Atlas: remove the NAT IP from the allow-list.
+   The domain and its hosted zone are not Terraform-managed: delete the hosted zone in Route 53
+   ($0.50/month) if you no longer want the domain; the registration simply expires (auto-renew is off).
 6. Check: AWS Billing -> Bills (current month), and the Resource Groups Tag Editor for
    `Project=streamly` in `ap-south-1` and `us-east-1` (CloudFront).

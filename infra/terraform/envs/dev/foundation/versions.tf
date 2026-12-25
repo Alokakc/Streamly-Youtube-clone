@@ -32,3 +32,18 @@ provider "aws" {
     }
   }
 }
+
+# CloudFront only accepts certificates from us-east-1, whatever region the rest
+# of the stack is in.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+
+  default_tags {
+    tags = {
+      Project     = var.project
+      Environment = var.environment
+      ManagedBy   = "terraform"
+    }
+  }
+}

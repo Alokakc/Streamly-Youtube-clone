@@ -1,6 +1,11 @@
 output "app_url" {
   description = "Open this in the browser."
-  value       = "https://${module.cdn.domain_name}"
+  value       = "https://${local.app_domain}"
+}
+
+output "cloudfront_domain_name" {
+  description = "The distribution's own name (also works, but the app's URL is app_url)."
+  value       = module.cdn.domain_name
 }
 
 output "cloudfront_distribution_id" {

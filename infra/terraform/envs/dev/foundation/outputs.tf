@@ -45,3 +45,22 @@ output "nat_public_ip" {
   description = "Add this IP (alone) to MongoDB Atlas -> Network Access."
   value       = aws_eip.nat.public_ip
 }
+
+# Domain and certificates (read by the platform stack).
+output "domain_name" {
+  value = var.domain_name
+}
+
+output "route53_zone_id" {
+  value = data.aws_route53_zone.main.zone_id
+}
+
+output "cdn_certificate_arn" {
+  description = "us-east-1 certificate for CloudFront (apex + wildcard), validated."
+  value       = aws_acm_certificate_validation.cdn.certificate_arn
+}
+
+output "origin_certificate_arn" {
+  description = "Certificate for origin.<domain> on the ALB, validated."
+  value       = aws_acm_certificate_validation.origin.certificate_arn
+}

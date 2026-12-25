@@ -29,3 +29,8 @@ variable "origin_verify_header_value" {
   type        = string
   sensitive   = true
 }
+
+variable "certificate_arn" {
+  description = "ACM certificate (same region as the ALB) for the name CloudFront uses to reach it."
+  type        = string
+}
