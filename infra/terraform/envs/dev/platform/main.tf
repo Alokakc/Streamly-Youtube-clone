@@ -2,8 +2,9 @@
 # working session, destroyed afterwards. Uses the long-lived resources of the
 # foundation stack (buckets, NAT IP) through its remote state.
 #
-#   Browser ─HTTPS─▶ CloudFront ─┬─ /api/* ─▶ ALB (public subnets) ─▶ ASG (private subnets) ─NAT─▶ Atlas
-#                                └─ rest  ─▶ S3 web bucket
+#   Browser ─HTTPS─▶ streamlyhub.click (CloudFront) ─┬─ /api/* ─HTTPS─▶ origin.streamlyhub.click (ALB, public subnets)
+#                                                      │                 ─▶ ASG (private subnets) ─NAT─▶ Atlas
+#                                                      └─ rest ─▶ S3 web bucket
 
 locals {
   name = "${var.project}-${var.environment}" # streamly-dev
@@ -31,7 +32,9 @@ data "terraform_remote_state" "foundation" {
 }
 
 locals {
-  foundation = data.terraform_remote_state.foundation.outputs
+  foundation    = data.terraform_remote_state.foundation.outputs
+  app_domain    = local.foundation.domain_name # streamlyhub.click
+  origin_domain = "origin.${local.app_domain}" # CloudFront -> ALB, HTTPS
 }
 
 # Shared secret between CloudFront and the ALB (see modules/alb). Not a user
@@ -58,6 +61,7 @@ module "alb" {
   vpc_id                     = module.network.vpc_id
   public_subnet_ids          = module.network.public_subnet_ids
   origin_verify_header_value = random_password.origin_verify.result
+  certificate_arn            = local.foundation.origin_certificate_arn
 }
 
 module "compute" {
@@ -94,6 +98,11 @@ module "cdn" {
   web_bucket_name                 = local.foundation.web_bucket_name
   web_bucket_arn                  = local.foundation.web_bucket_arn
   web_bucket_regional_domain_name = local.foundation.web_bucket_regional_domain_name
-  alb_dns_name                    = module.alb.alb_dns_name
+  origin_domain_name              = local.origin_domain
+  aliases                         = [local.foundation.domain_name]
+  acm_certificate_arn             = local.foundation.cdn_certificate_arn
   origin_verify_header_value      = random_password.origin_verify.result
+
+  # CloudFront validates the ALB's certificate by name: the record must exist.
+  depends_on = [aws_route53_record.origin]
 }

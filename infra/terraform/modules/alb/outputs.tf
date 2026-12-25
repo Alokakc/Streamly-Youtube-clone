@@ -14,3 +14,8 @@ output "alb_security_group_id" {
 output "target_group_arn" {
   value = aws_lb_target_group.api.arn
 }
+
+output "alb_zone_id" {
+  description = "Route 53 zone id of the ALB, for alias records."
+  value       = aws_lb.this.zone_id
+}

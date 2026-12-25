@@ -18,11 +18,16 @@ variable "environment" {
 
 variable "cors_allowed_origins" {
   description = <<-EOT
-    Origins allowed to upload to / play from the media bucket in the browser.
-    The CloudFront domain is created (and recreated) by the platform stack, so
-    it's allowed with S3's single-wildcard form instead of a fixed name. CORS
-    isn't access control here: every request still needs a pre-signed URL.
+    Origins allowed to upload to / play from the media bucket in the browser:
+    the app's domain and local development. CORS isn't access control here:
+    every request still needs a pre-signed URL.
   EOT
   type        = list(string)
-  default     = ["http://localhost:5173", "https://*.cloudfront.net"]
+  default     = ["http://localhost:5173", "https://streamlyhub.click"]
+}
+
+variable "domain_name" {
+  description = "The app's domain, registered in Route 53 (hosted zone created by the registrar)."
+  type        = string
+  default     = "streamlyhub.click"
 }
