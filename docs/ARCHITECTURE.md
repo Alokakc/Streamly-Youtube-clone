@@ -151,7 +151,9 @@ flowchart LR
   any environment.
 - **Zero-downtime deploys:** instance refresh with `MinHealthyPercentage=100`,
   `MaxHealthyPercentage=200`: a new instance must pass the ALB health check before an old one
-  is terminated. `AutoRollback` restores the old instances if the new ones never get healthy.
+  is terminated, so a bad image never takes the old instances down. AWS auto rollback is not
+  used: it can't roll back a launch template whose AMI comes from an SSM parameter. A failed or
+  timed-out refresh is cancelled, and `ROLLBACK_TO_AMI` on streamly-backend restores the previous image.
 - **Rollback** = run the backend pipeline with `ROLLBACK_TO_AMI=<previous ami>`. The last 3
   AMIs (plus the live one) are kept; older AMIs and their snapshots are deleted.
 - **Graceful shutdown:** the API handles `SIGTERM` (closes the HTTP server and the DB
