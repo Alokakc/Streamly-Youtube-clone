@@ -60,6 +60,9 @@ resource "aws_db_parameter_group" "this" {
   parameter {
     name  = "rds.force_ssl" # reject unencrypted connections
     value = "1"
+    # RDS records this one as pending-reboot (it is in effect from the first
+    # boot); matching it avoids a permanent diff in every plan.
+    apply_method = "pending-reboot"
   }
   parameter {
     name  = "log_min_duration_statement" # log queries slower than 500 ms

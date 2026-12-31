@@ -75,8 +75,9 @@ resource "aws_lambda_function" "auto_stop" {
   source_code_hash = data.archive_file.auto_stop.output_base64sha256
   timeout          = 30
   memory_size      = 128
-
-  reserved_concurrent_executions = 1 # one database, one stopper
+  # No reserved concurrency: new accounts have a limit of 10 concurrent
+  # executions and AWS keeps 10 unreserved, so nothing can be reserved. Not
+  # needed anyway: it runs once per "started" event and stopping is idempotent.
 
   environment {
     variables = {
