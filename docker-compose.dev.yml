@@ -1,0 +1,23 @@
+# Local development database (same major version as RDS).
+#   cd server && npm run db:up        # start it
+#   docker compose -f docker-compose.dev.yml down     # stop (data is kept)
+#   docker compose -f docker-compose.dev.yml down -v  # stop and delete the data
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: streamly
+      POSTGRES_PASSWORD: streamly # local only, never used in AWS
+      POSTGRES_DB: streamly
+    ports:
+      - "127.0.0.1:5432:5432" # laptop only, not the network
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streamly -d streamly"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

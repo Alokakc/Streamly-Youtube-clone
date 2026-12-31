@@ -13,6 +13,8 @@ WorkingDirectory={{ app_dir }}
 # "+" = run with full privileges (reads secrets, writes /etc/streamly/app.env)
 ExecStartPre=+/usr/local/bin/streamly-fetch-config
 EnvironmentFile=-{{ app_config_dir }}/app.env
+# Database TLS is verified against this bundle (installed in the image).
+Environment=DB_SSL_CA={{ app_rds_ca_bundle_path }}
 ExecStart=/usr/bin/node index.js
 
 Restart=always

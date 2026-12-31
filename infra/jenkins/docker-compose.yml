@@ -34,6 +34,20 @@ services:
       - agent_work:/home/jenkins/agent
     mem_limit: 2048m
 
+  # Throwaway PostgreSQL for the API tests in the backend pipeline (reached by
+  # the agent as ci-postgres:5432 on this compose network; never published).
+  # Data lives in memory only and is wiped before every test run.
+  ci-postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci # local CI only
+      POSTGRES_DB: streamly_test
+    tmpfs:
+      - /var/lib/postgresql
+    mem_limit: 512m
+
 volumes:
   jenkins_home: # jobs, build history, plugins state: survives container rebuilds
   agent_work:

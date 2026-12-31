@@ -52,23 +52,15 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_app" {
   referenced_security_group_id = aws_security_group.app.id
 }
 
-# Outbound through the NAT Gateway: HTTPS (AWS APIs, S3, SSM, Google certs),
-# MongoDB Atlas, and HTTP for Ubuntu security updates. Nothing else.
+# Outbound through the NAT Gateway: HTTPS (AWS APIs, S3, SSM, Secrets Manager,
+# Google certs) and HTTP for Ubuntu security updates. The database (port 5432)
+# is allowed by the data stack's db-clients group. Nothing else.
 resource "aws_vpc_security_group_egress_rule" "https" {
   security_group_id = aws_security_group.app.id
   description       = "HTTPS: AWS APIs, SSM, Google token certs"
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
-resource "aws_vpc_security_group_egress_rule" "mongodb" {
-  security_group_id = aws_security_group.app.id
-  description       = "MongoDB Atlas"
-  ip_protocol       = "tcp"
-  from_port         = 27017
-  to_port           = 27017
   cidr_ipv4         = "0.0.0.0/0"
 }
 

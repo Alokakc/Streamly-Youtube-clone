@@ -4,7 +4,7 @@
 # (database) through their remote state.
 #
 #   Browser ─HTTPS─▶ streamlyhub.click (CloudFront) ─┬─ /api/* ─HTTPS─▶ origin.streamlyhub.click (ALB, public subnets)
-#                                                      │                 ─▶ ASG (private subnets) ─NAT─▶ Atlas
+#                                                      │                 ─▶ ASG (private subnets) ─5432/TLS─▶ RDS (database subnets)
 #                                                      └─ rest ─▶ S3 web bucket
 
 locals {
@@ -105,7 +105,7 @@ module "compute" {
   tags                     = local.tags
 
   # The app must be configured, and able to leave the VPC, before the first
-  # instance boots (it fetches its config and reaches Atlas at startup).
+  # instance boots (it fetches its config and secrets through the NAT at startup).
   depends_on = [aws_ssm_parameter.app_config, module.nat]
 }
 
