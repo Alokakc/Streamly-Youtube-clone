@@ -51,7 +51,9 @@ resource "aws_db_subnet_group" "this" {
 }
 
 resource "aws_db_parameter_group" "this" {
-  name        = "${var.name}-${replace(var.parameter_group_family, ".", "-")}"
+  # name_prefix, not name: create_before_destroy needs the replacement to have
+  # a different name while the old group still exists.
+  name_prefix = "${var.name}-${replace(var.parameter_group_family, ".", "-")}-"
   family      = var.parameter_group_family
   description = "${var.name}: TLS required, slow-query and connection logging"
 
@@ -64,8 +66,10 @@ resource "aws_db_parameter_group" "this" {
     value = "500"
   }
   parameter {
+    # PostgreSQL 18 made this a list (receipt, authentication, authorization,
+    # setup_durations); before 18 it was on/off.
     name  = "log_connections"
-    value = "1"
+    value = "all"
   }
   parameter {
     name  = "log_disconnections"
