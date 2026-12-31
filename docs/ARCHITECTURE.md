@@ -253,7 +253,7 @@ a budget demo**, each with what production would do:
 | AZ data source not pinned (CKV_AWS_394) | Low risk in a 2-AZ setup | Pin zone ids |
 | RDS single-AZ, no enhanced monitoring / Performance Insights, no IAM auth (CKV_AWS_157, 118, 353, 161) | Cost (Multi-AZ doubles it); basic CloudWatch metrics are enough for a demo; the app uses a Secrets Manager password | Multi-AZ, Performance Insights, IAM or rotated credentials |
 | Log groups without KMS keys, retention under 1 year (CKV_AWS_158, 338) | KMS keys cost $1/month each; 7-14 days is enough for debugging | KMS keys, retention per the compliance policy |
-| Lambda without DLQ, VPC, X-Ray, code signing, env-var KMS (CKV_AWS_116, 117, 50, 272, 173) | A single tiny function that only calls AWS APIs; failures are visible in its log | As required for business-critical functions |
+| Lambda without DLQ, VPC, X-Ray, code signing, env-var KMS, reserved concurrency (CKV_AWS_116, 117, 50, 272, 173, 115) | A single tiny function that only calls AWS APIs; failures are visible in its log | As required for business-critical functions |
 | `db-clients` SG "not attached" (CKV2_AWS_5) | False positive: the platform stack attaches it to the servers | - |
 
 ## 10. Cost
