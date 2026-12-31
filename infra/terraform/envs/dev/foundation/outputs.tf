@@ -64,3 +64,29 @@ output "origin_certificate_arn" {
   description = "Certificate for origin.<domain> on the ALB, validated."
   value       = aws_acm_certificate_validation.origin.certificate_arn
 }
+
+# ---------- Network (used by the data and platform stacks) ----------
+
+output "vpc_id" {
+  value = module.network.vpc_id
+}
+
+output "vpc_cidr" {
+  value = module.network.vpc_cidr
+}
+
+output "public_subnet_ids" {
+  value = module.network.public_subnet_ids
+}
+
+output "private_subnet_ids" {
+  value = module.network.private_subnet_ids
+}
+
+output "private_route_table_ids" {
+  value = module.network.private_route_table_ids
+}
+
+output "database_subnet_ids" {
+  value = module.network.database_subnet_ids
+}

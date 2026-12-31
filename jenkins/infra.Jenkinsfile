@@ -1,7 +1,10 @@
 // streamly-infra: Terraform for the dev environment.
 //
-//   STACK=platform    network, NAT, ALB, ASG, CloudFront (costs money per hour)
-//   STACK=foundation  buckets, NAT IP, local-dev user (long-lived, ~free)
+//   STACK=platform    NAT, ALB, ASG, CloudFront, DNS records (costs money per hour)
+//   STACK=data        PostgreSQL (RDS); stopped while the platform is down
+//   STACK=foundation  network, buckets, NAT IP, certificates (long-lived, ~free)
+//
+//   Build order: foundation -> data -> platform.  Destroy order: the reverse.
 //   ACTION=plan       show what would change (default: safe)
 //   ACTION=apply      plan -> manual approval -> apply exactly that plan
 //   ACTION=destroy    destroy plan -> typed confirmation + approval -> destroy
@@ -20,7 +23,7 @@ pipeline {
   agent { label 'tools' }
 
   parameters {
-    choice(name: 'STACK', choices: ['platform', 'foundation'], description: 'Which Terraform stack')
+    choice(name: 'STACK', choices: ['platform', 'data', 'foundation'], description: 'Which Terraform stack (build order: foundation, data, platform)')
     choice(name: 'ACTION', choices: ['plan', 'apply', 'destroy'], description: 'plan is always safe')
     string(name: 'CONFIRM_DESTROY', defaultValue: '', description: 'For destroy only: type streamly-dev-<STACK>')
   }
@@ -96,7 +99,17 @@ pipeline {
 
     stage('Preflight') {
       when { expression { params.STACK == 'platform' && params.ACTION == 'apply' } }
-      steps { sh 'bash jenkins/scripts/preflight-platform.sh' }
+      steps {
+        sh 'bash jenkins/scripts/preflight-platform.sh'
+        // The servers connect to the database at boot: it must be running first.
+        sh 'bash jenkins/scripts/db-power.sh start --require'
+      }
+    }
+
+    stage('Start database') {
+      // RDS can't be modified while stopped.
+      when { expression { params.STACK == 'data' && params.ACTION == 'apply' } }
+      steps { sh 'bash jenkins/scripts/db-power.sh start' }
     }
 
     stage('Plan') {
@@ -129,6 +142,18 @@ pipeline {
           sh 'terraform apply -input=false tfplan' // exactly the approved plan, nothing else
         }
       }
+    }
+
+    stage('Stop database') {
+      // Platform gone (or data changed while it's down): pay only for storage.
+      when {
+        expression {
+          (params.STACK == 'platform' && params.ACTION == 'destroy') ||
+          (params.STACK == 'data' && params.ACTION == 'apply' &&
+            sh(script: 'aws ssm get-parameter --name /streamly/dev/deploy/asg_name >/dev/null 2>&1', returnStatus: true) != 0)
+        }
+      }
+      steps { sh 'bash jenkins/scripts/db-power.sh stop' }
     }
 
     stage('Outputs') {

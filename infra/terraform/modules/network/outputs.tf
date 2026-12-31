@@ -6,8 +6,12 @@ output "vpc_cidr" {
   value = aws_vpc.this.cidr_block
 }
 
+output "azs" {
+  value = local.azs
+}
+
 output "public_subnet_ids" {
-  description = "For the load balancer."
+  description = "For the load balancer and the NAT Gateway."
   value       = aws_subnet.public[*].id
 }
 
@@ -16,11 +20,12 @@ output "private_subnet_ids" {
   value       = aws_subnet.private[*].id
 }
 
-output "nat_public_ips" {
-  description = "Outbound IPs of the private servers (only when the module created the EIPs)."
-  value       = aws_eip.nat[*].public_ip
+output "private_route_table_ids" {
+  description = "One per private subnet; modules/nat adds their default route."
+  value       = aws_route_table.private[*].id
 }
 
-output "azs" {
-  value = local.azs
+output "database_subnet_ids" {
+  description = "For the RDS subnet group (no internet route)."
+  value       = aws_subnet.database[*].id
 }

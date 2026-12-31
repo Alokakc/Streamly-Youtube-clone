@@ -24,23 +24,3 @@ variable "az_count" {
     error_message = "Use 2 or 3 AZs (the ALB requires at least 2)."
   }
 }
-
-variable "nat_eip_allocation_ids" {
-  description = <<-EOT
-    Existing Elastic IP allocation ids for the NAT Gateway(s), one per NAT.
-    Pass long-lived EIPs (from the foundation stack) so the outbound IP stays the
-    same across platform rebuilds, e.g. for the MongoDB Atlas allowlist.
-    Empty: the module creates its own EIPs.
-  EOT
-  type        = list(string)
-  default     = []
-}
-
-variable "single_nat_gateway" {
-  description = <<-EOT
-    true: one NAT Gateway shared by all private subnets (cheaper, ~$1.35/day).
-    false: one NAT Gateway per AZ (production: an AZ outage doesn't cut the others off).
-  EOT
-  type        = bool
-  default     = true
-}

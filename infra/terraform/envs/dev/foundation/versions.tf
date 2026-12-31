@@ -29,6 +29,7 @@ provider "aws" {
       Project     = var.project
       Environment = var.environment
       ManagedBy   = "terraform"
+      Stack       = "foundation"
     }
   }
 }
@@ -44,6 +45,7 @@ provider "aws" {
       Project     = var.project
       Environment = var.environment
       ManagedBy   = "terraform"
+      Stack       = "foundation"
     }
   }
 }

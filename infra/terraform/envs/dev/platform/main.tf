@@ -1,6 +1,7 @@
 # PLATFORM stack (dev): everything that costs money by the hour. Built for a
 # working session, destroyed afterwards. Uses the long-lived resources of the
-# foundation stack (buckets, NAT IP) through its remote state.
+# foundation stack (network, buckets, NAT IP, certificates) and the data stack
+# (database) through their remote state.
 #
 #   Browser ─HTTPS─▶ streamlyhub.click (CloudFront) ─┬─ /api/* ─HTTPS─▶ origin.streamlyhub.click (ALB, public subnets)
 #                                                      │                 ─▶ ASG (private subnets) ─NAT─▶ Atlas
@@ -31,8 +32,18 @@ data "terraform_remote_state" "foundation" {
   }
 }
 
+data "terraform_remote_state" "data" {
+  backend = "s3"
+  config = {
+    bucket = "streamly-tfstate-986281582021"
+    key    = "envs/dev/data.tfstate"
+    region = "ap-south-1"
+  }
+}
+
 locals {
   foundation    = data.terraform_remote_state.foundation.outputs
+  db            = data.terraform_remote_state.data.outputs
   app_domain    = local.foundation.domain_name # streamlyhub.click
   origin_domain = "origin.${local.app_domain}" # CloudFront -> ALB, HTTPS
 }
@@ -44,22 +55,23 @@ resource "random_password" "origin_verify" {
   special = false
 }
 
-module "network" {
-  source = "../../../modules/network"
+# Outbound internet for the private subnets (VPC itself: foundation stack).
+module "nat" {
+  source = "../../../modules/nat"
 
-  name                   = local.name
-  vpc_cidr               = "10.20.0.0/16"
-  az_count               = 2
-  single_nat_gateway     = true # dev: one NAT to save cost; prod: one per AZ
-  nat_eip_allocation_ids = [local.foundation.nat_eip_allocation_id]
+  name                    = local.name
+  public_subnet_ids       = local.foundation.public_subnet_ids
+  private_route_table_ids = local.foundation.private_route_table_ids
+  eip_allocation_ids      = [local.foundation.nat_eip_allocation_id]
+  single_nat_gateway      = true # dev: one NAT to save cost; prod: one per AZ
 }
 
 module "alb" {
   source = "../../../modules/alb"
 
   name                       = local.name
-  vpc_id                     = module.network.vpc_id
-  public_subnet_ids          = module.network.public_subnet_ids
+  vpc_id                     = local.foundation.vpc_id
+  public_subnet_ids          = local.foundation.public_subnet_ids
   origin_verify_header_value = random_password.origin_verify.result
   certificate_arn            = local.foundation.origin_certificate_arn
 }
@@ -68,8 +80,8 @@ module "compute" {
   source = "../../../modules/compute"
 
   name                  = local.name
-  vpc_id                = module.network.vpc_id
-  private_subnet_ids    = module.network.private_subnet_ids
+  vpc_id                = local.foundation.vpc_id
+  private_subnet_ids    = local.foundation.private_subnet_ids
   alb_security_group_id = module.alb.alb_security_group_id
   target_group_arn      = module.alb.target_group_arn
 
@@ -85,10 +97,16 @@ module "compute" {
   ami_ssm_parameter = local.ami_ssm_parameter
   config_ssm_path   = local.config_ssm_path
   media_bucket_arn  = local.foundation.media_bucket_arn
-  tags              = local.tags
 
-  # The app must be configured before the first instance boots.
-  depends_on = [aws_ssm_parameter.app_config]
+  # Database access: membership of the data stack's db-clients group, and read
+  # access to the RDS-managed credentials secret.
+  extra_security_group_ids = [local.db.db_client_security_group_id]
+  readable_secret_arns     = [local.db.db_master_secret_arn]
+  tags                     = local.tags
+
+  # The app must be configured, and able to leave the VPC, before the first
+  # instance boots (it fetches its config and reaches Atlas at startup).
+  depends_on = [aws_ssm_parameter.app_config, module.nat]
 }
 
 module "cdn" {
