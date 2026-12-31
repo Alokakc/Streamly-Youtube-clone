@@ -14,6 +14,9 @@ data "archive_file" "auto_stop" {
   type        = "zip"
   source_file = "${path.module}/lambda/auto_stop.py"
   output_path = "${path.module}/.build/auto_stop.zip"
+  # Same permission bits on Windows and Linux, so the zip (and its hash) is
+  # identical wherever Terraform runs: no phantom "Lambda changed" in plans.
+  output_file_mode = "0644"
 }
 
 resource "aws_cloudwatch_log_group" "auto_stop" {
