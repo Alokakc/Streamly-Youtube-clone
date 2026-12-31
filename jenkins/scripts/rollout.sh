@@ -4,18 +4,31 @@
 #
 # MinHealthyPercentage=100 / MaxHealthyPercentage=200: a NEW instance is started
 # and must pass the ALB health check before an old one is terminated, so
-# capacity never drops (zero downtime, even with a single instance).
-# AutoRollback: if the new instances never get healthy, AWS restores the old ones.
+# capacity never drops (zero downtime, even with a single instance). That is
+# also the safety net: an old instance is only terminated once its replacement
+# is healthy, so a bad image leaves the old instances serving.
+#
+# No AutoRollback: AWS can't roll back a launch template that takes its AMI
+# from an SSM parameter (and requires a desired configuration, which such a
+# template can't use). A failed or stuck refresh is cancelled instead; to go
+# back to the previous image, run streamly-backend with ROLLBACK_TO_AMI (the
+# pipeline prints the exact value when a deploy fails).
 #
 # Usage: rollout.sh <asg-name>
 set -euo pipefail
 
 asg="${1:?usage: rollout.sh <asg-name>}"
 
+# Stops the refresh (so it doesn't keep cycling instances after we give up).
+cancel() {
+  aws autoscaling cancel-instance-refresh --auto-scaling-group-name "$asg" >/dev/null 2>&1 || true
+  echo "Instance refresh cancelled; instances not yet replaced keep serving the old image"
+}
+
 refresh_id="$(aws autoscaling start-instance-refresh \
   --auto-scaling-group-name "$asg" \
   --strategy Rolling \
-  --preferences '{"MinHealthyPercentage":100,"MaxHealthyPercentage":200,"InstanceWarmup":120,"SkipMatching":false,"AutoRollback":true}' \
+  --preferences '{"MinHealthyPercentage":100,"MaxHealthyPercentage":200,"InstanceWarmup":120,"SkipMatching":false}' \
   --query InstanceRefreshId --output text)"
 
 echo "Instance refresh ${refresh_id} started on ${asg}"
@@ -31,6 +44,7 @@ while (( SECONDS < deadline )); do
     Successful) exit 0 ;;
     Failed | Cancelled | RollbackSuccessful | RollbackFailed)
       echo "Rollout did not succeed: ${status}"
+      [[ "$status" == Failed ]] && cancel
       exit 1
       ;;
     *) ;; # Pending, InProgress, Baking, RollbackInProgress: keep waiting
@@ -39,4 +53,5 @@ while (( SECONDS < deadline )); do
 done
 
 echo "Rollout timed out after 40 minutes"
+cancel
 exit 1
