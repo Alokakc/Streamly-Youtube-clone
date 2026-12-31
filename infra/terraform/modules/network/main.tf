@@ -1,11 +1,16 @@
-# VPC with public and private subnets across AZs.
+# VPC with three subnet tiers across AZs. Everything here is free, so it lives
+# in the long-lived foundation stack. The NAT Gateway (billed per hour) and the
+# private subnets' default route are added by modules/nat in the platform stack.
 #
-#   Internet ⇄ Internet Gateway ⇄ public subnets  (ALB, NAT Gateway)
-#                                      ⇣ NAT
-#                                 private subnets (app servers, no public IPs)
+#   Internet ⇄ Internet Gateway ⇄ public subnets    (ALB, NAT Gateway)
+#                                      ⇣ NAT (platform stack)
+#                                 private subnets   (app servers, no public IPs)
+#                                      ⇣ port 5432 only
+#                                 database subnets  (RDS; NO route to the internet at all)
 #
-# Subnet plan for 10.20.0.0/16:  public 10.20.0.0/24, 10.20.1.0/24, ...
-#                                private 10.20.10.0/24, 10.20.11.0/24, ...
+# Subnet plan for 10.20.0.0/16:  public   10.20.0.0/24,  10.20.1.0/24, ...
+#                                private  10.20.10.0/24, 10.20.11.0/24, ...
+#                                database 10.20.20.0/24, 10.20.21.0/24, ...
 
 data "aws_availability_zones" "available" {
   state = "available"
@@ -14,13 +19,9 @@ data "aws_availability_zones" "available" {
 locals {
   azs = slice(data.aws_availability_zones.available.names, 0, var.az_count)
 
-  public_cidrs  = [for i in range(var.az_count) : cidrsubnet(var.vpc_cidr, 8, i)]
-  private_cidrs = [for i in range(var.az_count) : cidrsubnet(var.vpc_cidr, 8, i + 10)]
-
-  nat_count = var.single_nat_gateway ? 1 : var.az_count
-
-  create_eips        = length(var.nat_eip_allocation_ids) == 0
-  nat_allocation_ids = local.create_eips ? aws_eip.nat[*].id : var.nat_eip_allocation_ids
+  public_cidrs   = [for i in range(var.az_count) : cidrsubnet(var.vpc_cidr, 8, i)]
+  private_cidrs  = [for i in range(var.az_count) : cidrsubnet(var.vpc_cidr, 8, i + 10)]
+  database_cidrs = [for i in range(var.az_count) : cidrsubnet(var.vpc_cidr, 8, i + 20)]
 }
 
 resource "aws_vpc" "this" {
@@ -77,26 +78,6 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# ---------- NAT: lets private servers reach the internet (Atlas, OS updates) ----------
-
-resource "aws_eip" "nat" {
-  count  = local.create_eips ? local.nat_count : 0
-  domain = "vpc"
-  tags   = { Name = "${var.name}-nat-${local.azs[count.index]}" }
-
-  depends_on = [aws_internet_gateway.this]
-}
-
-resource "aws_nat_gateway" "this" {
-  count = local.nat_count
-
-  allocation_id = local.nat_allocation_ids[count.index]
-  subnet_id     = aws_subnet.public[count.index].id
-  tags          = { Name = "${var.name}-${local.azs[count.index]}" }
-
-  depends_on = [aws_internet_gateway.this]
-}
-
 # ---------- Private subnets: the app servers ----------
 
 resource "aws_subnet" "private" {
@@ -110,7 +91,8 @@ resource "aws_subnet" "private" {
   tags = { Name = "${var.name}-private-${local.azs[count.index]}", Tier = "private" }
 }
 
-# One route table per private subnet, so per-AZ NAT works by just flipping single_nat_gateway.
+# One route table per private subnet, so per-AZ NAT works by just flipping
+# single_nat_gateway. Their 0.0.0.0/0 route to the NAT is added by modules/nat.
 resource "aws_route_table" "private" {
   count = var.az_count
 
@@ -118,19 +100,38 @@ resource "aws_route_table" "private" {
   tags   = { Name = "${var.name}-private-${local.azs[count.index]}" }
 }
 
-resource "aws_route" "private_nat" {
-  count = var.az_count
-
-  route_table_id         = aws_route_table.private[count.index].id
-  destination_cidr_block = "0.0.0.0/0"
-  nat_gateway_id         = aws_nat_gateway.this[var.single_nat_gateway ? 0 : count.index].id
-}
-
 resource "aws_route_table_association" "private" {
   count = var.az_count
 
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private[count.index].id
+}
+
+# ---------- Database subnets: RDS only ----------
+# Their route table has only the implicit "local" route: nothing in here can
+# reach the internet or be reached from it, whatever its security group says.
+
+resource "aws_subnet" "database" {
+  count = var.az_count
+
+  vpc_id                  = aws_vpc.this.id
+  cidr_block              = local.database_cidrs[count.index]
+  availability_zone       = local.azs[count.index]
+  map_public_ip_on_launch = false
+
+  tags = { Name = "${var.name}-database-${local.azs[count.index]}", Tier = "database" }
+}
+
+resource "aws_route_table" "database" {
+  vpc_id = aws_vpc.this.id
+  tags   = { Name = "${var.name}-database" }
+}
+
+resource "aws_route_table_association" "database" {
+  count = var.az_count
+
+  subnet_id      = aws_subnet.database[count.index].id
+  route_table_id = aws_route_table.database.id
 }
 
 # ---------- S3 Gateway endpoint (free) ----------

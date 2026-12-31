@@ -82,6 +82,18 @@ variable "media_bucket_arn" {
   type = string
 }
 
+variable "extra_security_group_ids" {
+  description = "More security groups for the instances, e.g. one that grants database access."
+  type        = list(string)
+  default     = []
+}
+
+variable "readable_secret_arns" {
+  description = "Secrets Manager secrets the app may read (GetSecretValue)."
+  type        = list(string)
+  default     = []
+}
+
 variable "tags" {
   description = "Tags for instances and volumes (default_tags don't reach resources launched by the ASG)."
   type        = map(string)

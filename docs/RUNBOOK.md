@@ -47,7 +47,8 @@ Open <http://localhost:8080>, sign in as `admin` with the password from
 
 | Step | Jenkins job | Parameters | Notes |
 |---|---|---|---|
-| 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Buckets, NAT Elastic IP. Approve the plan |
+| 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Network, buckets, NAT Elastic IP, certificates. Approve the plan |
+| 1b | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create). The pipeline stops it afterwards if the platform is down |
 | 2 | (manual) | | MongoDB Atlas -> Network Access: add the **`nat_public_ip`** output of step 1 |
 | 3 | `streamly-release` | | backend AMI -> platform apply (approve the plan) -> frontend. ~25 min |
 | 4 | (manual, **once**) | | Firebase console -> Authentication -> Settings -> Authorized domains: add `streamlyhub.click` for Google sign-in |
@@ -104,33 +105,44 @@ cat /opt/streamly/VERSION                          # which git SHA this image ru
 | Service won't start, log says `streamly-fetch-config: MONGO missing under ...` | SSM secrets not set | `bash scripts/put-app-secrets.sh dev` |
 | `streamly-infra` platform apply fails at Preflight | No AMI or no secrets yet | Run `streamly-backend` / `put-app-secrets.sh` first (the release job does the AMI) |
 | Google sign-in popup fails (`auth/unauthorized-domain`) | `streamlyhub.click` not authorized in Firebase | Step 2.4 (once) |
+| Platform apply stops at Preflight: `No database streamly-dev` | The data stack isn't built | `STACK=data`, `ACTION=apply` first |
+| Site doesn't resolve right after a rebuild, but works on mobile data | Your router cached "no such name" while the platform was down | Wait, or use DNS 8.8.8.8 / 1.1.1.1 and `ipconfig /flushdns` |
 | Browser shows a certificate error, or the site doesn't resolve | Platform not up (the DNS records belong to it), or DNS still propagating after an apply | Wait a few minutes; `nslookup streamlyhub.click` should return CloudFront addresses |
 | Video upload fails with a CORS error | Media bucket CORS doesn't allow the origin | `cors_allowed_origins` in the foundation stack |
 | Jenkins node `tools-agent` offline | Agent container down | `docker compose ps`, `docker compose logs agent` |
 
 ## 5. Tear down (stop all charges)
 
-**After every session** (keeps videos and the NAT IP; nothing billed per hour remains):
+**After every session** (keeps videos, the NAT IP and the database; nothing billed per hour remains):
 
-- `streamly-infra`: `STACK=platform`, `ACTION=destroy`, `CONFIRM_DESTROY=streamly-dev-platform`
+- `streamly-infra`: `STACK=platform`, `ACTION=destroy`, `CONFIRM_DESTROY=streamly-dev-platform`.
+  The pipeline then **stops the database** (only storage is billed while stopped).
 
-Next session: run `streamly-release` again. The URL stays `https://streamlyhub.click`.
+Next session: `streamly-infra` with `STACK=platform`, `ACTION=apply` (it starts the database first,
+~5 min). Run `streamly-release` only for new server code and `streamly-frontend` only for new
+client code. The URL stays `https://streamlyhub.click`.
 
 **Final teardown** (everything):
 
 1. `streamly-infra`: platform destroy (as above)
-2. `streamly-infra`: `STACK=foundation`, `ACTION=destroy`, `CONFIRM_DESTROY=streamly-dev-foundation`.
+2. Database, two deliberate steps (deletion protection):
+   - set `deletion_protection = false` in `infra/terraform/envs/dev/data/variables.tf` (PR), then
+     `STACK=data`, `ACTION=apply`
+   - `STACK=data`, `ACTION=destroy`, `CONFIRM_DESTROY=streamly-dev-data`. RDS keeps a final
+     snapshot `streamly-dev-final`: delete it in the RDS console (Snapshots) if the data isn't needed.
+     Retained automated backups expire after 7 days.
+3. `streamly-infra`: `STACK=foundation`, `ACTION=destroy`, `CONFIRM_DESTROY=streamly-dev-foundation`.
    This also deletes all AMIs and their snapshots and the SSM secrets (not Terraform-managed).
-3. From the laptop, as admin:
+4. From the laptop, as admin:
    ```bash
    terraform -chdir=infra/terraform/ci destroy
    # The state bucket has prevent_destroy. Remove that lifecycle block first, then:
    aws s3 rm s3://streamly-tfstate-<account> --recursive    # plus old versions (console: Empty bucket)
    terraform -chdir=infra/terraform/bootstrap destroy
    ```
-4. Stop Jenkins: `cd infra/jenkins && docker compose down -v`
-5. MongoDB Atlas: remove the NAT IP from the allow-list.
+5. Stop Jenkins: `cd infra/jenkins && docker compose down -v`
+6. MongoDB Atlas: remove the NAT IP from the allow-list.
    The domain and its hosted zone are not Terraform-managed: delete the hosted zone in Route 53
    ($0.50/month) if you no longer want the domain; the registration simply expires (auto-renew is off).
-6. Check: AWS Billing -> Bills (current month), and the Resource Groups Tag Editor for
+7. Check: AWS Billing -> Bills (current month), and the Resource Groups Tag Editor for
    `Project=streamly` in `ap-south-1` and `us-east-1` (CloudFront).

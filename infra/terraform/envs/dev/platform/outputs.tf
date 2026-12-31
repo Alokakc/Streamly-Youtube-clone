@@ -22,5 +22,5 @@ output "asg_name" {
 }
 
 output "vpc_id" {
-  value = module.network.vpc_id
+  value = local.foundation.vpc_id
 }

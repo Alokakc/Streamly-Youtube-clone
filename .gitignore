@@ -44,3 +44,4 @@ packer-manifest.json
 .aws-ci/
 checkov-results.xml
 plan.txt
+infra/terraform/**/.build/

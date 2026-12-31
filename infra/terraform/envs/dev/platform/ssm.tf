@@ -15,6 +15,13 @@ locals {
     S3_BUCKET_NAME      = local.foundation.media_bucket_name
     CLIENT_URL          = "https://${local.app_domain}"
     FIREBASE_PROJECT_ID = var.firebase_project_id
+
+    # PostgreSQL (data stack). The password is NOT here: the server reads it
+    # from the RDS-managed Secrets Manager secret named by DB_SECRET_ARN.
+    DB_HOST       = local.db.db_address
+    DB_PORT       = tostring(local.db.db_port)
+    DB_NAME       = local.db.db_name
+    DB_SECRET_ARN = local.db.db_master_secret_arn
   }
 
   # Values the pipelines need (bucket to upload to, ASG to refresh, URL to test).

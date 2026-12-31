@@ -133,10 +133,24 @@ data "aws_iam_policy_document" "app" {
   }
 }
 
+# Secrets Manager secrets the app may read (e.g. the RDS-managed database
+# credentials). Separate statement so it is absent when there are none.
+data "aws_iam_policy_document" "secrets" {
+  count = length(var.readable_secret_arns) > 0 ? 1 : 0
+
+  source_policy_documents = [data.aws_iam_policy_document.app.json]
+
+  statement {
+    sid       = "ReadAppSecrets"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = var.readable_secret_arns
+  }
+}
+
 resource "aws_iam_role_policy" "app" {
   name   = "app"
   role   = aws_iam_role.app.id
-  policy = data.aws_iam_policy_document.app.json
+  policy = length(var.readable_secret_arns) > 0 ? data.aws_iam_policy_document.secrets[0].json : data.aws_iam_policy_document.app.json
 }
 
 resource "aws_iam_instance_profile" "app" {
@@ -158,7 +172,7 @@ resource "aws_launch_template" "app" {
 
   network_interfaces {
     associate_public_ip_address = false # private subnets only, outbound via NAT
-    security_groups             = [aws_security_group.app.id]
+    security_groups             = concat([aws_security_group.app.id], var.extra_security_group_ids)
     delete_on_termination       = true
   }
 
