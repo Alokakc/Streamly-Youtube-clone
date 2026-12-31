@@ -25,7 +25,9 @@ const fromParts = () => {
 
 /**
  * app:     connection string for the app (TLS settings are passed separately, see tlsOptions)
- * migrate: the same for the Prisma CLI, with TLS in the URL (verified against DB_SSL_CA)
+ * migrate: the same for the Prisma CLI, with TLS in the URL. Its engine reads only the
+ *          first certificate of sslcert, so db/migrate.js passes the server's own CA
+ *          as DB_SSL_CA_MIGRATE; DB_SSL_CA works only when it holds a single CA.
  */
 export const databaseUrls = ({ optional = false } = {}) => {
   const url = process.env.DATABASE_URL || fromParts();
@@ -33,7 +35,7 @@ export const databaseUrls = ({ optional = false } = {}) => {
     if (optional) return { app: "", migrate: "" };
     throw new Error("No database configured: set DATABASE_URL, or DB_HOST/DB_NAME/DB_USER/DB_PASSWORD");
   }
-  const ca = process.env.DB_SSL_CA;
+  const ca = process.env.DB_SSL_CA_MIGRATE || process.env.DB_SSL_CA;
   const migrate = ca ? `${url}${url.includes("?") ? "&" : "?"}sslmode=require&sslcert=${ca}&sslaccept=strict` : url;
   return { app: url, migrate };
 };
