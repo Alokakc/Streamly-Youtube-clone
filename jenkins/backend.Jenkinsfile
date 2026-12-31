@@ -67,6 +67,12 @@ pipeline {
               sh 'npm ci --no-fund'
               sh 'for f in $(git ls-files "*.js"); do node --check "$f"; done' // syntax check every file
               sh 'npm audit --omit=dev --audit-level=critical' // block only on critical CVEs
+              // Full API test against a real PostgreSQL (ci-postgres in
+              // infra/jenkins/docker-compose.yml), wiped first.
+              withEnv(['DATABASE_URL=postgresql://ci:ci@ci-postgres:5432/streamly_test']) {
+                sh 'npx prisma migrate reset --force'
+                sh 'npm test'
+              }
             }
           }
         }

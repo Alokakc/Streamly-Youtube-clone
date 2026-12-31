@@ -22,8 +22,8 @@ flowchart LR
   user([Browser]) -->|HTTPS| cf[CloudFront]
   cf -->|"/* (static app)"| s3web[(S3 web bucket<br/>private, OAC)]
   cf -->|"/api/* (never cached)"| alb[ALB<br/>public subnets]
-  alb --> asg[Auto Scaling group 1-3<br/>Ubuntu, private subnets]
-  asg -->|NAT| atlas[(MongoDB Atlas)]
+  alb --> asg[Auto Scaling group 2-4<br/>Ubuntu, private subnets]
+  asg -->|"5432, TLS"| rds[(RDS PostgreSQL<br/>database subnets)]
   asg -->|VPC endpoint| s3media[(S3 media bucket)]
   user -. "pre-signed upload / stream" .-> s3media
 ```
@@ -45,15 +45,16 @@ flowchart LR
 - **Axios** for HTTP requests (one shared client in `src/api.js`)
 
 ### 🔧 Backend (`/server`)
-- **Node.js (18+) + Express.js** REST API
-- **MongoDB + Mongoose** for the database
+- **Node.js (22.18+) + Express.js** REST API
+- **PostgreSQL + Prisma ORM** (schema, migrations applied at startup, foreign keys with cascading deletes)
+- **node:test** end-to-end API tests against a real PostgreSQL (also run by the backend pipeline)
 - **JWT** in an httpOnly cookie for authentication & protected routes
 - **AWS SDK v3** — pre-signed URLs for uploading to and streaming from S3
 - **bcrypt**, **dotenv**, **cookie-parser**, **cors**
 
 ### ☁️ Cloud & Storage
 - **AWS S3** — video & thumbnail files (uploaded straight from the browser with pre-signed URLs)
-- **MongoDB Atlas** — metadata & user information
+- **Amazon RDS for PostgreSQL** — users, videos, comments, likes, subscriptions
 
 ---
 
@@ -105,7 +106,7 @@ VITE_API_KEY=<firebase web api key>
 
 #### `/server/.env`
 ```
-MONGO=<your_mongodb_connection_string>
+DATABASE_URL=postgresql://streamly:streamly@localhost:5432/streamly
 PORT=5001
 ACCESS_TOKEN_SECRET=<jwt_secret>
 AWS_ACCESS_KEY_ID=<your_aws_key>
@@ -122,11 +123,18 @@ Your S3 bucket needs a CORS rule that allows `PUT` and `GET` from `http://localh
 
 ## ▶️ Running it
 
+Needs **Node.js 22.18+ or 24+** (the generated Prisma client is TypeScript, which these versions run directly) and Docker.
+
 ```
 cd server
-npm install
-npm start          # nodemon, port 5001
+npm install        # also generates the Prisma client
+npm run db:up      # local PostgreSQL 18 in Docker (docker-compose.dev.yml)
+npm start          # applies migrations, then nodemon on port 5001
+npm test           # end-to-end API tests (use a disposable database!)
 ```
+
+Changing the data model: edit `server/prisma/schema.prisma`, then `npm run db:migrate -- --name what-changed`
+and commit the new folder under `server/prisma/migrations/`.
 
 ```
 cd client

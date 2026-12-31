@@ -1,6 +1,5 @@
 import express from "express";
-import mongoose from "mongoose";
-import dotenv from "dotenv";
+import "dotenv/config";
 import userRoutes from "./routes/users.js";
 import videoRoutes from "./routes/videos.js";
 import commentRoutes from "./routes/comments.js";
@@ -8,8 +7,9 @@ import authRoutes from "./routes/auth.js";
 import errorHandler from "./middleware/ErrorHandler.js";
 import cookieParser from "cookie-parser";
 import cors from "cors";
+import { prisma } from "./db/client.js";
+import { migrateDatabase } from "./db/migrate.js";
 
-dotenv.config();
 const app = express();
 
 // Middleware setup
@@ -26,10 +26,16 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cookieParser());
 
-// Health check for the load balancer: 200 only when this server can reach the
-// database, so the ALB stops sending traffic to an instance that lost MongoDB.
-app.get("/api/health", (req, res) => {
-  const dbUp = mongoose.connection.readyState === 1;
+// Health check for the load balancer: 200 only when this server can query
+// the database, so the ALB stops sending traffic to an instance that lost it.
+const dbReachable = () =>
+  Promise.race([
+    prisma.$queryRaw`SELECT 1`.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), 2_000).unref()),
+  ]).catch(() => false);
+
+app.get("/api/health", async (req, res) => {
+  const dbUp = await dbReachable();
   res.set("Cache-Control", "no-store");
   res.status(dbUp ? 200 : 503).json({ status: dbUp ? "ok" : "degraded", db: dbUp });
 });
@@ -48,30 +54,30 @@ app.use("/api", (req, res) => {
 // Custom error handler middleware
 app.use(errorHandler);
 
-// Connect to MongoDB first, then start accepting requests
+// Bring the database schema up to date, then start accepting requests.
 const port = process.env.PORT || 5001;
-mongoose
-  .connect(process.env.MONGO)
-  .then(() => {
-    console.log("Connected to DB!");
-    const server = app.listen(port, () => console.log(`Server running on port ${port}`));
+try {
+  await migrateDatabase();
+  await prisma.$queryRaw`SELECT 1`;
+  console.log("Connected to DB!");
+} catch (err) {
+  console.error("Database not ready:", err.message);
+  process.exit(1); // systemd restarts the service and tries again
+}
 
-    // Graceful shutdown: when the Auto Scaling group replaces this instance,
-    // systemd sends SIGTERM. Stop accepting connections, let in-flight requests
-    // finish, then close the database connection.
-    const shutdown = (signal) => {
-      console.log(`${signal} received, shutting down gracefully`);
-      server.close(async () => {
-        await mongoose.connection.close();
-        process.exit(0);
-      });
-      // Don't hang forever if a connection never closes.
-      setTimeout(() => process.exit(1), 25_000).unref();
-    };
-    process.on("SIGTERM", () => shutdown("SIGTERM"));
-    process.on("SIGINT", () => shutdown("SIGINT"));
-  })
-  .catch((err) => {
-    console.error("Failed to connect to DB:", err);
-    process.exit(1);
+const server = app.listen(port, () => console.log(`Server running on port ${port}`));
+
+// Graceful shutdown: when the Auto Scaling group replaces this instance,
+// systemd sends SIGTERM. Stop accepting connections, let in-flight requests
+// finish, then close the database connections.
+const shutdown = (signal) => {
+  console.log(`${signal} received, shutting down gracefully`);
+  server.close(async () => {
+    await prisma.$disconnect();
+    process.exit(0);
   });
+  // Don't hang forever if a connection never closes.
+  setTimeout(() => process.exit(1), 25_000).unref();
+};
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

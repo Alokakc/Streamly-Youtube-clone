@@ -4,3 +4,8 @@ app_home: /opt/streamly
 app_dir: /opt/streamly/server
 app_config_dir: /etc/streamly
 app_service: streamly-api
+
+# Amazon RDS certificate authorities (all regions). The API verifies the
+# database's TLS certificate against it, so it can't be impersonated.
+app_rds_ca_bundle_url: https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+app_rds_ca_bundle_path: /etc/ssl/certs/rds-global-bundle.pem

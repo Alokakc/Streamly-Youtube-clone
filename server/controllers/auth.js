@@ -1,8 +1,11 @@
 import bcrypt from "bcrypt";
-import User from "../models/User.js";
 import asyncHandler from "express-async-handler";
+import { prisma } from "../db/client.js";
+import { toUser, userInclude } from "../db/serialize.js";
 import { setAuthCookie, cookieOptions } from "../utils/helpers.js";
 import { verifyFirebaseIdToken } from "../utils/verifyFirebaseToken.js";
+
+const exists = async (where) => (await prisma.user.count({ where })) > 0;
 
 // @desc Register user
 // @route POST /api/auth/signup
@@ -21,19 +24,24 @@ export const signup = asyncHandler(async (req, res) => {
     throw new Error("Password must be at least 6 characters");
   }
 
-  if (await User.exists({ email })) {
+  // Friendly messages for the common case; the unique constraints still
+  // decide if two sign-ups race (the error handler turns that into a 400).
+  if (await exists({ email })) {
     res.status(400);
     throw new Error("An account with this email already exists");
   }
-  if (await User.exists({ name })) {
+  if (await exists({ name })) {
     res.status(400);
     throw new Error("That username is already taken");
   }
 
   const hashedPassword = await bcrypt.hash(password, 12);
-  const user = await User.create({ name, email, password: hashedPassword });
+  const user = await prisma.user.create({
+    data: { name, email, password: hashedPassword },
+    include: userInclude,
+  });
 
-  res.status(201).json(user);
+  res.status(201).json(toUser(user));
 });
 
 // @desc Login user
@@ -48,19 +56,23 @@ export const signin = asyncHandler(async (req, res) => {
     throw new Error("All fields are mandatory!");
   }
 
-  const user = await User.findOne({ email }).select("+password");
+  // The only query that loads the password hash.
+  const user = await prisma.user.findUnique({
+    where: { email },
+    omit: { password: false },
+    include: userInclude,
+  });
 
   // Same answer for "no such user", "wrong password" and "Google-only account",
   // so the endpoint can't be used to find out which emails are registered.
-  const isPasswordCorrect =
-    user?.password && (await bcrypt.compare(password, user.password));
+  const isPasswordCorrect = user?.password && (await bcrypt.compare(password, user.password));
   if (!isPasswordCorrect) {
     res.status(401);
     throw new Error("Wrong email or password");
   }
 
   setAuthCookie(res, user);
-  res.status(200).json(user);
+  res.status(200).json(toUser(user));
 });
 
 // @desc Sign in / sign up with Google (Firebase)
@@ -81,25 +93,23 @@ export const googleAuth = asyncHandler(async (req, res) => {
   }
 
   const email = payload.email.toLowerCase();
-  let user = await User.findOne({ email });
+  let user = await prisma.user.findUnique({ where: { email }, include: userInclude });
 
   if (!user) {
     // Usernames are unique, so add a suffix if the Google display name is taken.
     const baseName = (payload.name || email.split("@")[0]).trim();
     let name = baseName;
-    while (await User.exists({ name })) {
+    while (await exists({ name })) {
       name = `${baseName}${Math.floor(1000 + Math.random() * 9000)}`;
     }
-    user = await User.create({
-      name,
-      email,
-      img: payload.picture,
-      fromGoogle: true,
+    user = await prisma.user.create({
+      data: { name, email, img: payload.picture, fromGoogle: true },
+      include: userInclude,
     });
   }
 
   setAuthCookie(res, user);
-  res.status(200).json(user);
+  res.status(200).json(toUser(user));
 });
 
 // @desc Log out (clears the auth cookie)

@@ -10,7 +10,7 @@ Region: `ap-south-1`. Environment: `dev`. Account-specific names use the account
 
 - Docker Desktop (Jenkins runs in it), Git, Terraform >= 1.10, AWS CLI v2
 - An AWS admin session for the one-time steps: `aws login` (or SSO)
-- MongoDB Atlas cluster, Firebase project (Google sign-in)
+- Firebase project (Google sign-in)
 - `server/.env` and `client/.env` filled in (see README). They are the source for the
   secrets in step 3 and are never committed.
 
@@ -48,8 +48,7 @@ Open <http://localhost:8080>, sign in as `admin` with the password from
 | Step | Jenkins job | Parameters | Notes |
 |---|---|---|---|
 | 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Network, buckets, NAT Elastic IP, certificates. Approve the plan |
-| 1b | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create). The pipeline stops it afterwards if the platform is down |
-| 2 | (manual) | | MongoDB Atlas -> Network Access: add the **`nat_public_ip`** output of step 1 |
+| 2 | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create). The pipeline stops it afterwards if the platform is down |
 | 3 | `streamly-release` | | backend AMI -> platform apply (approve the plan) -> frontend. ~25 min |
 | 4 | (manual, **once**) | | Firebase console -> Authentication -> Settings -> Authorized domains: add `streamlyhub.click` for Google sign-in |
 
@@ -100,9 +99,10 @@ cat /opt/streamly/VERSION                          # which git SHA this image ru
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `/api/*` returns 403 "Forbidden" | Request reached the ALB without the origin header | Only CloudFront may call the ALB; use the CloudFront URL, never the ALB DNS |
-| `/api/health` returns 503 / `"db":false` | Servers can't reach MongoDB | NAT IP missing from the Atlas allow-list (step 2.2), or Atlas cluster paused |
+| `/api/health` returns 503 / `"db":false` | Servers can't query PostgreSQL | Database stopped (`STACK=platform` apply starts it), or check `journalctl -u streamly-api` for TLS/auth errors |
 | 502/504 from CloudFront | No healthy target | EC2 -> Target groups -> `streamly-dev-api` -> health; `journalctl -u streamly-api` on the instance |
-| Service won't start, log says `streamly-fetch-config: MONGO missing under ...` | SSM secrets not set | `bash scripts/put-app-secrets.sh dev` |
+| Service won't start, log says `streamly-fetch-config: <KEY> missing under ...` | SSM secrets not set, or the platform stack's DB settings are missing | `bash scripts/put-app-secrets.sh dev`; re-apply the platform |
+| Service restarts, log says `Database not ready` / `P1011` | Migrations or TLS to RDS failed | The full error is in `journalctl -u streamly-api`; P1011 = certificate problem, P1000 = wrong credentials |
 | `streamly-infra` platform apply fails at Preflight | No AMI or no secrets yet | Run `streamly-backend` / `put-app-secrets.sh` first (the release job does the AMI) |
 | Google sign-in popup fails (`auth/unauthorized-domain`) | `streamlyhub.click` not authorized in Firebase | Step 2.4 (once) |
 | Platform apply stops at Preflight: `No database streamly-dev` | The data stack isn't built | `STACK=data`, `ACTION=apply` first |
@@ -141,7 +141,7 @@ client code. The URL stays `https://streamlyhub.click`.
    terraform -chdir=infra/terraform/bootstrap destroy
    ```
 5. Stop Jenkins: `cd infra/jenkins && docker compose down -v`
-6. MongoDB Atlas: remove the NAT IP from the allow-list.
+6. (Once the MongoDB era is over: delete the Atlas cluster in the Atlas console.)
    The domain and its hosted zone are not Terraform-managed: delete the hosted zone in Route 53
    ($0.50/month) if you no longer want the domain; the registration simply expires (auto-renew is off).
 7. Check: AWS Billing -> Bills (current month), and the Resource Groups Tag Editor for

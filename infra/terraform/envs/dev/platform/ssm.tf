@@ -1,11 +1,13 @@
 # Non-secret configuration, read by every API instance at boot
 # (/usr/local/bin/streamly-fetch-config turns the path into an env file).
 #
-# The two SECRETS live under the same path but are NOT managed here, so they
-# never appear in Terraform state or code. They are written once with
-# scripts/put-app-secrets.sh (SecureString, encrypted with KMS):
-#   /streamly/dev/app/MONGO
-#   /streamly/dev/app/ACCESS_TOKEN_SECRET
+# The SECRETS are NOT managed here, so they never appear in Terraform state or
+# code:
+#   /streamly/dev/app/ACCESS_TOKEN_SECRET   SecureString, written once with
+#                                           scripts/put-app-secrets.sh
+#   database user + password                RDS-managed Secrets Manager secret
+#                                           (DB_SECRET_ARN below), read at boot
+# (/streamly/dev/app/MONGO is no longer used; it is deleted in the clean-up phase.)
 
 locals {
   app_config = {

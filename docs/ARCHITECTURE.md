@@ -33,12 +33,11 @@ flowchart TB
   media[(S3 media bucket<br/>videos, thumbnails)]
   ssm[(SSM Parameter Store<br/>config + KMS secrets)]
   sm[(Secrets Manager<br/>DB credentials, RDS-managed)]
-  atlas[(MongoDB Atlas<br/>allow-list: NAT IP)]
 
   user --> cf
   cf -- "/*, /assets/*" --> fn --> web
   cf -- "/api/*" --> alb --> asg
-  asg -- "outbound via" --> nat --> atlas
+  asg -- "outbound via" --> nat
   asg --> s3ep --> media
   asg -- "at boot" --> ssm
   asg -- "5432, TLS" --> rds
@@ -55,9 +54,9 @@ auth cookie stays first-party.
 | Choice | Why |
 |---|---|
 | Public subnets hold **only** the ALB and the NAT Gateway | Nothing that runs code is directly reachable from the internet |
-| Servers in **private subnets, no public IP** | They reach the internet (MongoDB Atlas, OS updates) only outbound, through the NAT |
+| Servers in **private subnets, no public IP** | They reach the internet (AWS APIs, OS updates) only outbound, through the NAT |
 | **One** NAT Gateway (`single_nat_gateway = true`) | A NAT costs ~$33/month each. Production would use one per AZ so an AZ outage can't cut off the other AZ; here it's a flag |
-| NAT **Elastic IP lives in the foundation stack** | It survives platform destroy/create, so the MongoDB Atlas IP allow-list never needs updating |
+| NAT **Elastic IP lives in the foundation stack** | It survives platform destroy/create, so any third-party IP allow-list never needs updating |
 | **S3 gateway endpoint** | Server <-> S3 traffic stays on the AWS network and skips NAT data charges (free) |
 | **Database subnets** (third tier) with **no route out at all** | RDS can't reach or be reached from the internet even if a security group were misconfigured |
 | DB access by **security group membership** (`db-clients`), not IPs | The data stack owns the rule; the platform attaches the group to the servers. Auto-scaled instances get access without any rule change |
@@ -92,12 +91,12 @@ CloudFront**, enforced twice:
 | ACM certificate `origin.streamlyhub.click` (ap-south-1) | foundation | For the ALB, same region as the ALB |
 | DNS records: apex A/AAAA -> CloudFront, `origin` A -> ALB | platform | They come and go with the platform; the **URL never changes** |
 
-Health check: `GET /api/health` returns `200` only when the MongoDB connection is up, so an
+Health check: `GET /api/health` returns `200` only when the server can query PostgreSQL, so an
 instance that can't reach the database is taken out of rotation and replaced.
 
 ## 3b. Database (data stack)
 
-PostgreSQL 18 on RDS replaces MongoDB Atlas (the app moves over in the next phase).
+PostgreSQL 18 on RDS replaces MongoDB Atlas.
 
 | Choice | Why |
 |---|---|
@@ -109,6 +108,24 @@ PostgreSQL 18 on RDS replaces MongoDB Atlas (the app moves over in the next phas
 | Slow queries (> 500 ms) and connections logged to CloudWatch (7 days) | Debugging without extra cost |
 | **Stopped while the platform is down** | The pipeline stops it after a platform destroy and starts it before a platform apply: only storage is billed in between (~$2.5/month) |
 | **Auto-stop Lambda** | AWS restarts a stopped instance after 7 days. An EventBridge rule on "DB instance started" runs a small Lambda that stops it again, but only if AWS started it and the platform is down |
+
+## 3c. Data layer in the API (Prisma)
+
+| Choice | Why |
+|---|---|
+| **Relational schema**: `users`, `videos`, `comments`, plus join tables `subscriptions` and `reactions` | The Mongo version kept likes and subscriptions as id arrays inside documents. Now the database enforces the rules: one reaction per user and video (primary key), no subscription to a missing channel, deleting a video or account cascades (foreign keys) |
+| Counts are **derived** (`COUNT` of subscriptions) instead of stored counters | They can't drift out of sync |
+| Indexes for every list the API serves | A channel's videos, trending (views), tags (GIN), comments per video |
+| **API JSON unchanged** (`_id`, `likes[]`, `subscribedUsers[]`) via `server/db/serialize.js` | The React client needed no change when the database did |
+| Password hashes excluded from **every** query by default (Prisma global `omit`) | Only sign-in asks for the hash; it can't leak into a response by accident |
+| **Migrations are code** (`server/prisma/migrations`, reviewed in PRs) and are applied at startup with `prisma migrate deploy` | Schema and code ship together in the same image. Several instances starting at once are safe: Prisma takes a PostgreSQL advisory lock |
+| TLS **verified** against the RDS CA bundle (baked into the image), for the app and for migrations | Encrypted, and the server can't be impersonated (tested: wrong host name or CA is refused) |
+| Credentials from the **RDS-managed secret**, fetched at every service start | A rotated password is picked up by a restart. Passed base64-encoded to the app, so no character of a generated password can be mangled by systemd's env-file parser |
+| Pool of 10 connections per instance, 5 s connect timeout | 4 instances x 10 stays well under db.t4g.micro's ~80 connections; an unreachable DB fails fast |
+| **Tests**: `server/test/api.test.js` (Node's built-in runner) against a real PostgreSQL | Run by the backend pipeline before an image is built (`ci-postgres` service next to Jenkins) |
+
+Known trade-off: the app connects as the RDS master user. Production would use a separate,
+less privileged app user (DML only) and keep the master user for migrations.
 
 ## 4. Servers: immutable golden images
 
@@ -170,7 +187,8 @@ Cache behaviour, per path:
 
 | What | Where | Managed by |
 |---|---|---|
-| `MONGO`, `ACCESS_TOKEN_SECRET` | SSM SecureString `/streamly/dev/app/*` (KMS) | `scripts/put-app-secrets.sh`, run once by an admin. **Not** Terraform: values would land in state |
+| Database user + password | Secrets Manager, **generated and owned by RDS** | RDS (`manage_master_user_password`); read by the servers at service start |
+| `ACCESS_TOKEN_SECRET` | SSM SecureString `/streamly/dev/app/*` (KMS) | `scripts/put-app-secrets.sh`, run once by an admin. **Not** Terraform: values would land in state |
 | `NODE_ENV`, `PORT`, `S3_BUCKET_NAME`, `CLIENT_URL`, ... | SSM String `/streamly/dev/app/*` | Terraform (platform stack) |
 | Golden AMI id | SSM `/streamly/dev/api/ami_id` (`aws:ec2:image` type, validated by AWS) | backend pipeline |
 | Deploy targets (bucket, distribution, ASG, URL) | SSM `/streamly/dev/deploy/*` | Terraform, read by the pipelines |

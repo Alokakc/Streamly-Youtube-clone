@@ -1,48 +1,50 @@
 import asyncHandler from "express-async-handler";
-import Comment from "../models/Comment.js";
-import Video from "../models/Video.js";
+import { prisma } from "../db/client.js";
+import { toComment } from "../db/serialize.js";
 
 export const addComment = asyncHandler(async (req, res) => {
   const desc = typeof req.body.desc === "string" ? req.body.desc.trim() : "";
-  const { videoId } = req.body;
+  const videoId = String(req.body.videoId || "");
 
   if (!desc) {
     res.status(400);
     throw new Error("Comment text is required!");
   }
-  if (!(await Video.exists({ _id: videoId }))) {
+  if ((await prisma.video.count({ where: { id: videoId } })) === 0) {
     res.status(404);
     throw new Error("Video not found");
   }
 
-  const savedComment = await Comment.create({ userId: req.user.id, videoId, desc });
-  res.status(201).json(savedComment);
+  const savedComment = await prisma.comment.create({ data: { userId: req.user.id, videoId, desc } });
+  res.status(201).json(toComment(savedComment));
 });
 
 // The comment's author or the owner of the video can delete a comment.
 export const deleteComment = asyncHandler(async (req, res) => {
-  const comment = await Comment.findById(req.params.id);
+  const comment = await prisma.comment.findUnique({
+    where: { id: req.params.id },
+    include: { video: { select: { userId: true } } },
+  });
   if (!comment) {
     res.status(404);
     throw new Error("Comment not found");
   }
 
-  const video = await Video.findById(comment.videoId);
   const isAuthor = req.user.id === comment.userId;
-  const isVideoOwner = video && req.user.id === video.userId;
-
+  const isVideoOwner = req.user.id === comment.video.userId;
   if (!isAuthor && !isVideoOwner) {
     res.status(403);
     throw new Error("You can delete only your comment");
   }
 
-  await comment.deleteOne();
+  await prisma.comment.delete({ where: { id: comment.id } });
   res.status(200).json("The comment has been deleted!");
 });
 
 export const getComment = asyncHandler(async (req, res) => {
-  const comments = await Comment.find({ videoId: req.params.videoId }).sort({
-    createdAt: -1,
+  const comments = await prisma.comment.findMany({
+    where: { videoId: req.params.videoId },
+    orderBy: { createdAt: "desc" },
   });
-  res.status(200).json(comments);
+  res.status(200).json(comments.map(toComment));
 });

@@ -6,7 +6,6 @@ set -euo pipefail
 prefix="/${PROJECT:-streamly}/${ENVIRONMENT:-dev}"
 required=(
   "${prefix}/api/ami_id"              # golden image (streamly-backend pipeline)
-  "${prefix}/app/MONGO"               # secret (scripts/put-app-secrets.sh)
   "${prefix}/app/ACCESS_TOKEN_SECRET" # secret (scripts/put-app-secrets.sh)
 )
 
@@ -16,7 +15,7 @@ if [[ -n "$missing" && "$missing" != "None" ]]; then
   tr '\t' '\n' <<<"$missing" | sed 's/^/  - /'
   echo
   echo "  api/ami_id               -> run the streamly-backend pipeline first"
-  echo "  app/MONGO, app/ACCESS_*  -> run scripts/put-app-secrets.sh (once, as admin)"
+  echo "  app/ACCESS_TOKEN_SECRET  -> run scripts/put-app-secrets.sh (once, as admin)"
   exit 1
 fi
 

@@ -1,0 +1,102 @@
+// Streamly data model (PostgreSQL). Change it, then create a migration:
+//   npm run db:migrate -- --name <what-changed>
+// Migrations are applied automatically when the server starts.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma" // git-ignored; built by `npm ci` (postinstall)
+}
+
+datasource db {
+  provider = "postgresql" // the URL comes from prisma.config.js
+}
+
+model User {
+  id         String   @id @default(uuid())
+  name       String   @unique
+  email      String   @unique
+  password   String? // bcrypt hash; null for Google-only accounts. Never returned (global omit)
+  img        String?
+  fromGoogle Boolean  @default(false) @map("from_google")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  videos        Video[]
+  comments      Comment[]
+  reactions     Reaction[]
+  subscriptions Subscription[] @relation("subscriber") // channels this user follows
+  subscribers   Subscription[] @relation("channel") // users following this channel
+
+  @@map("users")
+}
+
+// "subscriber follows channel". The primary key makes subscribing idempotent.
+model Subscription {
+  subscriberId String   @map("subscriber_id")
+  channelId    String   @map("channel_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  subscriber User @relation("subscriber", fields: [subscriberId], references: [id], onDelete: Cascade)
+  channel    User @relation("channel", fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([subscriberId, channelId])
+  @@index([channelId])
+  @@map("subscriptions")
+}
+
+model Video {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  title     String
+  desc      String
+  imageKey  String   @map("image_key")
+  videoKey  String   @map("video_key")
+  views     Int      @default(0)
+  tags      String[] @default([])
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comments  Comment[]
+  reactions Reaction[]
+
+  @@index([userId, createdAt(sort: Desc)]) // a channel's videos, newest first
+  @@index([views(sort: Desc)]) // trending
+  @@index([tags], type: Gin) // "videos with any of these tags"
+  @@map("videos")
+}
+
+enum ReactionType {
+  LIKE
+  DISLIKE
+}
+
+// One reaction per user and video: liking replaces a dislike and vice versa.
+model Reaction {
+  userId    String       @map("user_id")
+  videoId   String       @map("video_id")
+  type      ReactionType
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@index([videoId])
+  @@map("reactions")
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  videoId   String   @map("video_id")
+  desc      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId, createdAt(sort: Desc)])
+  @@map("comments")
+}

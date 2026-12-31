@@ -1,4 +1,5 @@
 import { constants } from "../constants.js";
+import { Prisma } from "../db/client.js";
 
 const TITLES = {
   [constants.VALIDATION_ERROR]: "Validation Failed",
@@ -15,19 +16,20 @@ const errorHandler = (err, req, res, next) => {
     res.statusCode >= 400 ? res.statusCode : err.status || err.statusCode || constants.SERVER_ERROR;
   let message = err.message || "An unexpected error occurred";
 
-  // Malformed MongoDB id in the URL, e.g. /api/videos/find/abc
-  if (err.name === "CastError") {
-    statusCode = constants.NOT_FOUND;
-    message = "Resource not found";
-  }
-  // Unique index violation, e.g. a username that is already taken
-  if (err.code === 11000) {
-    statusCode = constants.VALIDATION_ERROR;
-    const field = Object.keys(err.keyValue || {})[0] || "value";
-    message = `That ${field} is already taken`;
-  }
-  if (err.name === "ValidationError") {
-    statusCode = constants.VALIDATION_ERROR;
+  // Database errors (Prisma error codes)
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === "P2002") {
+      // Unique constraint, e.g. a username that is already taken. The
+      // constraint is named <table>_<column>_key, e.g. users_name_key.
+      statusCode = constants.VALIDATION_ERROR;
+      const index = err.meta?.driverAdapterError?.cause?.constraint?.index ?? "";
+      const field = /^[a-z]+_(.+)_key$/.exec(index)?.[1] ?? "value";
+      message = `That ${field} is already taken`;
+    } else if (err.code === "P2025" || err.code === "P2003") {
+      // Record to update/delete not found, or a reference to one that no longer exists
+      statusCode = constants.NOT_FOUND;
+      message = "Resource not found";
+    }
   }
 
   if (statusCode === constants.SERVER_ERROR) {

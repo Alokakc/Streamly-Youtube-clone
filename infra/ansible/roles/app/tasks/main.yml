@@ -27,7 +27,7 @@
     owner: "{{ app_user }}"
     group: "{{ app_user }}"
 
-- name: Install production dependencies exactly as locked
+- name: Install production dependencies exactly as locked (also generates the Prisma client)
   ansible.builtin.command: npm ci --omit=dev --no-audit --no-fund
   args:
     chdir: "{{ app_dir }}"
@@ -36,6 +36,18 @@
   environment:
     HOME: "{{ app_home }}"
   changed_when: true
+
+- name: Install the Amazon RDS CA bundle (verifies the database's TLS certificate)
+  ansible.builtin.get_url:
+    url: "{{ app_rds_ca_bundle_url }}"
+    dest: "{{ app_rds_ca_bundle_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check the RDS CA bundle is a valid certificate file
+  ansible.builtin.command: openssl x509 -in {{ app_rds_ca_bundle_path }} -noout -subject
+  changed_when: false
 
 - name: Record the deployed version
   ansible.builtin.copy:

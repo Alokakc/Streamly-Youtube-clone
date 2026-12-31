@@ -6,18 +6,17 @@ import {
   PutObjectCommand,
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
-import Video from "../models/Video.js";
-import User from "../models/User.js";
-import Comment from "../models/Comment.js";
+import { prisma } from "../db/client.js";
+import { toVideo, videoInclude } from "../db/serialize.js";
 import { s3, s3BucketName } from "../utils/s3.js";
-import { escapeRegex, normalizeTags, sanitizeFileName } from "../utils/helpers.js";
+import { normalizeTags, sanitizeFileName } from "../utils/helpers.js";
 
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 const PAGE_SIZE = 40;
 
 const findVideoOr404 = async (id, res) => {
-  const video = await Video.findById(id);
+  const video = await prisma.video.findUnique({ where: { id }, include: videoInclude });
   if (!video) {
     res.status(404);
     throw new Error("Video not found");
@@ -32,11 +31,13 @@ const signedGetUrl = (key) =>
 
 // ---------- Reading ----------
 
-// Video document plus a 1-hour signed URL for the video file.
+const listVideos = (args) => prisma.video.findMany({ ...args, include: videoInclude }).then((list) => list.map(toVideo));
+
+// Video plus a 1-hour signed URL for the video file.
 export const streamVideo = asyncHandler(async (req, res) => {
   const video = await findVideoOr404(req.params.id, res);
   const videoUrl = await signedGetUrl(video.videoKey);
-  res.status(200).json({ ...video.toObject(), videoUrl });
+  res.status(200).json({ ...toVideo(video), videoUrl });
 });
 
 export const getThumbnail = asyncHandler(async (req, res) => {
@@ -47,64 +48,59 @@ export const getThumbnail = asyncHandler(async (req, res) => {
 
 export const getVideo = asyncHandler(async (req, res) => {
   const video = await findVideoOr404(req.params.id, res);
-  res.status(200).json(video);
+  res.status(200).json(toVideo(video));
 });
 
+// Atomic increment in the database: concurrent views are never lost.
 export const addView = asyncHandler(async (req, res) => {
-  const video = await Video.findByIdAndUpdate(
-    req.params.id,
-    { $inc: { views: 1 } },
-    { returnDocument: "after" }
-  );
-  if (!video) {
-    res.status(404);
-    throw new Error("Video not found");
-  }
+  const video = await prisma.video.update({
+    where: { id: req.params.id },
+    data: { views: { increment: 1 } },
+    select: { views: true },
+  }); // missing video -> P2025 -> 404 (error handler)
   res.status(200).json({ views: video.views });
 });
 
 export const randomVideo = asyncHandler(async (req, res) => {
-  const videos = await Video.aggregate([{ $sample: { size: PAGE_SIZE } }]);
-  res.status(200).json(videos);
+  // Fine at this scale; a large table would sample with TABLESAMPLE instead.
+  const rows = await prisma.$queryRaw`SELECT id FROM videos ORDER BY random() LIMIT ${PAGE_SIZE}`;
+  const byId = new Map((await listVideos({ where: { id: { in: rows.map((r) => r.id) } } })).map((v) => [v._id, v]));
+  res.status(200).json(rows.map((r) => byId.get(r.id)).filter(Boolean));
 });
 
 export const trendVideo = asyncHandler(async (req, res) => {
-  const videos = await Video.find().sort({ views: -1 }).limit(PAGE_SIZE);
-  res.status(200).json(videos);
+  res.status(200).json(await listVideos({ orderBy: { views: "desc" }, take: PAGE_SIZE }));
 });
 
+// Newest videos of the channels the signed-in user follows.
 export const subVideo = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user.id);
-  if (!user) {
-    res.status(404);
-    throw new Error("User not found");
-  }
-  const videos = await Video.find({ userId: { $in: user.subscribedUsers } })
-    .sort({ createdAt: -1 })
-    .limit(PAGE_SIZE);
-  res.status(200).json(videos);
+  res.status(200).json(
+    await listVideos({
+      where: { user: { subscribers: { some: { subscriberId: req.user.id } } } },
+      orderBy: { createdAt: "desc" },
+      take: PAGE_SIZE,
+    })
+  );
 });
 
 // Videos uploaded by one channel (used for the Library page).
 export const userVideos = asyncHandler(async (req, res) => {
-  const videos = await Video.find({ userId: req.params.userId }).sort({ createdAt: -1 });
-  res.status(200).json(videos);
+  res.status(200).json(await listVideos({ where: { userId: req.params.userId }, orderBy: { createdAt: "desc" } }));
 });
 
 export const getByTag = asyncHandler(async (req, res) => {
   const tags = normalizeTags(req.query.tags);
   if (tags.length === 0) return res.status(200).json([]);
-  const videos = await Video.find({ tags: { $in: tags } }).limit(20);
-  res.status(200).json(videos);
+  res.status(200).json(await listVideos({ where: { tags: { hasSome: tags } }, take: 20 }));
 });
 
+// Case-insensitive "title contains" (ILIKE; the query is a bound parameter).
 export const search = asyncHandler(async (req, res) => {
   const query = String(req.query.q || "").trim();
   if (!query) return res.status(200).json([]);
-  const videos = await Video.find({
-    title: { $regex: escapeRegex(query), $options: "i" },
-  }).limit(PAGE_SIZE);
-  res.status(200).json(videos);
+  res.status(200).json(
+    await listVideos({ where: { title: { contains: query, mode: "insensitive" } }, take: PAGE_SIZE })
+  );
 });
 
 // ---------- Uploading ----------
@@ -168,16 +164,12 @@ export const saveVideo = asyncHandler(async (req, res) => {
     throw new Error("Invalid upload keys");
   }
 
-  const video = await Video.create({
-    userId: req.user.id,
-    title,
-    desc,
-    tags: normalizeTags(req.body.tags),
-    videoKey,
-    imageKey,
+  const video = await prisma.video.create({
+    data: { userId: req.user.id, title, desc, tags: normalizeTags(req.body.tags), videoKey, imageKey },
+    include: videoInclude,
   });
 
-  res.status(201).json({ message: "Video metadata saved!", video });
+  res.status(201).json({ message: "Video metadata saved!", video: toVideo(video) });
 });
 
 // ---------- Changing ----------
@@ -190,18 +182,19 @@ export const updateVideo = asyncHandler(async (req, res) => {
   }
 
   // Views, likes, owner and file keys can't be changed by the client.
+  const data = {};
   if (typeof req.body.title === "string" && req.body.title.trim()) {
-    video.title = req.body.title.trim();
+    data.title = req.body.title.trim();
   }
   if (typeof req.body.desc === "string" && req.body.desc.trim()) {
-    video.desc = req.body.desc.trim();
+    data.desc = req.body.desc.trim();
   }
   if (req.body.tags !== undefined) {
-    video.tags = normalizeTags(req.body.tags);
+    data.tags = normalizeTags(req.body.tags);
   }
 
-  await video.save();
-  res.status(200).json(video);
+  const updated = await prisma.video.update({ where: { id: video.id }, data, include: videoInclude });
+  res.status(200).json(toVideo(updated));
 });
 
 export const deleteVideo = asyncHandler(async (req, res) => {
@@ -226,6 +219,7 @@ export const deleteVideo = asyncHandler(async (req, res) => {
     console.error("S3 delete error:", err.message);
   }
 
-  await Promise.all([video.deleteOne(), Comment.deleteMany({ videoId: video.id })]);
+  // Its comments and reactions go with it (ON DELETE CASCADE).
+  await prisma.video.delete({ where: { id: video.id } });
   res.status(200).json("Video deleted successfully!");
 });
