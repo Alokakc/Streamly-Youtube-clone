@@ -30,6 +30,7 @@ flowchart LR
 
 - **Architecture and design decisions:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **How to deploy, operate and tear down:** [docs/RUNBOOK.md](docs/RUNBOOK.md)
+- **Incidents: what broke, how it was debugged and fixed:** [docs/INCIDENTS.md](docs/INCIDENTS.md)
 
 ---
 

@@ -1,0 +1,258 @@
+# Incident log
+
+Every problem that broke the site, blocked a deploy or failed a pipeline, from
+the first deploy onwards: what happened, how it was found, what was tried, the
+fix, and how the fix was proven. New incidents are added at the bottom, and to
+the index, as soon as they are fixed and verified.
+
+**Severity**
+
+| Level | Meaning |
+|---|---|
+| **SEV-1** | Users affected: the site or the API was down or broken |
+| **SEV-2** | A deploy or pipeline was blocked, or a security issue, but users were not affected |
+| **SEV-3** | Tooling, noise or the operator's own machine; nothing deployed was affected |
+
+Times are UTC (Jenkins and AWS log in UTC; India is UTC+5:30).
+
+## Index
+
+| ID | Date | Sev | Title | Root cause in one line | Fix |
+|---|---|---|---|---|---|
+| [INC-001](#inc-001-security-scan-turned-the-build-yellow) | 2026-12-19 | 3 | Security scan turned the build yellow | Checkov findings published as a test report counted as failed tests | `junit skipMarkingBuildUnstable` |
+| [INC-002](#inc-002-platform-plan-ran-before-foundation-existed) | 2026-12-19 | 3 | Platform plan ran before foundation existed | Stacks applied in the wrong order | None needed: documented apply order |
+| [INC-003](#inc-003-security-gate-22-critical-npm-vulnerabilities) | 2026-12-19 | 2 | Security gate: 22 critical npm vulnerabilities | 2-year-old dependencies | Upgrades (bcrypt 6, mongoose 9), gate kept |
+| [INC-004](#inc-004-ansible-failed-inside-packer-missing-folder) | 2026-12-19 | 2 | Ansible failed inside Packer | Wrote into a folder Ubuntu 24.04 doesn't ship | Create the folder first |
+| [INC-005](#inc-005-first-auto-scaling-group-couldnt-use-its-service-role) | 2026-12-19 | 2 | First Auto Scaling group couldn't use its service role | IAM propagation race on the account's first ASG | Re-run apply |
+| [INC-006](#inc-006-api-down-502-database-allowlist-not-in-effect) | 2026-12-19 | **1** | API down (502): database allowlist not in effect | Atlas didn't apply the NAT IP entry | Entry re-created, server replaced |
+| [INC-007](#inc-007-frontend-build-failed-on-linux) | 2026-12-19 | 2 | Frontend build failed on Linux | Lockfile made on Windows lacked Linux binaries | Lockfile regenerated, tested in the CI image |
+| [INC-008](#inc-008-firebase-key-printed-in-the-build-log) | 2026-12-19 | 2 | Firebase key printed in the build log | Jenkins echoes every shell command | `set +x` around the secret |
+| [INC-009](#inc-009-dns-validation-records-known-only-after-apply) | 2026-12-25 | 3 | DNS validation records "known only after apply" | `for_each` keyed by values Terraform can't know at plan time | Static keys |
+| [INC-010](#inc-010-cloudfront-apply-failed-inconsistent-final-plan) | 2026-12-25 | 2 | CloudFront apply failed: "inconsistent final plan" | `depends_on` on a module deferred its data sources | Dependency through an input value |
+| [INC-011](#inc-011-site-not-resolving-after-a-rebuild) | 2026-12-26 | 3 | Site "not responding" after a rebuild | The user's router cached "this name doesn't exist" | Wait / other DNS; nothing in AWS |
+| [INC-012](#inc-012-laptop-cli-got-authfailure-from-ec2-only) | 2026-12-31 | 3 | Laptop CLI got AuthFailure from EC2 only | Stale `aws login` session | `aws login` again |
+| [INC-013](#inc-013-laptop-disk-full) | 2026-12-31 | 3 | Laptop disk full | Terraform provider caches (~800 MB per stack) | Caches removed, space freed |
+| [INC-014](#inc-014-database-parameter-rejected-by-postgresql-18) | 2026-12-31 | 2 | Database parameter rejected by PostgreSQL 18 | PG18 changed `log_connections` from on/off to a list | `"all"` |
+| [INC-015](#inc-015-lambda-reserved-concurrency-rejected) | 2026-12-31 | 2 | Lambda reserved concurrency rejected | New accounts have a 10-execution limit, AWS keeps 10 free | No reserved concurrency |
+| [INC-016](#inc-016-plans-always-showed-the-lambda-as-changed) | 2026-12-31 | 3 | Plans always showed the Lambda as changed | Zip file modes differ between Windows and Linux | `output_file_mode = "0644"` |
+| [INC-017](#inc-017-api-down-502-migrations-rejected-the-database-certificate) | 2026-12-31 | **1** | API down (502): migrations rejected the database certificate | Prisma's migration engine reads only the 1st of 114 CAs | Hand it only the server's own CA |
+| [INC-018](#inc-018-rolling-deploy-rejected-by-aws) | 2026-12-31 | 2 | Rolling deploy rejected by AWS | AutoRollback unsupported with SSM-parameter AMIs | Removed; cancel on failure |
+
+Open problems are listed [at the end](#open-problems).
+
+---
+
+## INC-001: Security scan turned the build yellow
+- **Where:** `streamly-infra` #1 (foundation plan). **Impact:** none; the plan itself succeeded.
+- **Symptom:** build result **UNSTABLE** (yellow) instead of SUCCESS.
+- **Debug:** UNSTABLE is only set by a test report, and the only test report in that pipeline is Checkov's JUnit output. Its 43 findings, all reviewed and accepted trade-offs, were counted as failed tests.
+- **Fix:** `junit skipMarkingBuildUnstable: true`. The findings stay visible in the build's Tests tab, and the accepted ones are justified in ARCHITECTURE.md §9.
+- **Lesson:** a check that only reports must not change the build colour, or people learn to ignore yellow and red builds.
+
+## INC-002: Platform plan ran before foundation existed
+- **Where:** `streamly-infra` #2 (platform plan). **Impact:** none.
+- **Symptom:** `Unsupported attribute: nat_eip_allocation_id`.
+- **Debug:** platform reads that output from foundation's remote state; foundation's code has it, but foundation had not been applied yet.
+- **Fix:** no code change. This is the designed order (foundation → data → platform), now step 1 of the RUNBOOK. It also proved the dependency between stacks works.
+- **Lesson:** stacks split by lifecycle need a documented apply order.
+
+## INC-003: Security gate: 22 critical npm vulnerabilities
+- **Where:** `streamly-backend` #1. **Impact:** image not built.
+- **Symptom:** `npm audit --audit-level=critical` exited 1: 38 vulnerabilities (22 critical), in the AWS SDK, the MongoDB driver, and `tar` via bcrypt.
+- **Debug:** listed each critical package, whether it was direct or transitive, and the first fixed version, marking the major-version jumps.
+- **Fix:**
+  - `npm audit fix` for in-range updates;
+  - bcrypt 5 → 6 (same API);
+  - mongoose 8 → 9, after reading its breaking changes and replacing `{new: true}` with `returnDocument: "after"`.
+- **Verified:** against the real Atlas database before pushing (health, feeds, search, updates, auth); audit: **0 vulnerabilities**.
+- **Lesson:** don't weaken the gate; fix the dependencies, and test major upgrades before shipping.
+
+## INC-004: Ansible failed inside Packer (missing folder)
+- **Where:** `streamly-backend` #2. **Impact:** image not built.
+- **Symptom:** `Destination directory /etc/systemd/journald.conf.d does not exist`.
+- **Debug:**
+  - Searched the log for `fatal:`, which names the task and the path.
+  - Checked every other file-writing task in all roles for the same assumption (none).
+  - Confirmed Packer had removed its temporary instance, key and security group.
+- **Fix:** a `file: state=directory` task before the copy; ansible-lint passed.
+- **Lesson:** create the folders your config needs; don't assume the OS image has them.
+
+## INC-005: First Auto Scaling group couldn't use its service role
+- **Where:** `streamly-infra` #4 (first platform apply). **Impact:** apply failed after 52 of 54 resources.
+- **Symptom:** `Access denied when attempting to assume role …/AWSServiceRoleForAutoScaling`.
+- **Debug:** this was the account's first ASG, so AWS created the service-linked role on the spot. `aws iam get-role` showed it was created at **20:23:15**; the ASG call failed at **20:23:22**, before the new role had propagated.
+- **Fix:** re-ran the apply (#5). Terraform had marked the ASG tainted and replaced only it (2 to add, 1 to destroy).
+- **Lesson:** a failed apply isn't a disaster; state records what was built and a re-run continues. This race happens once per account.
+
+## INC-006: API down (502): database allowlist not in effect
+- **Where:** first full deploy. **Impact:** SEV-1. The site loaded, but every API call returned 502.
+- **Symptom:** target `unhealthy`, reason `Target.FailedHealthChecks`.
+- **How we traced it** (one layer at a time):
+  1. Console log: the service stuck at "Starting…", never "Started".
+  2. **CloudTrail:** the instance's `GetParametersByPath` and `Decrypt` succeeded, so IAM and secrets were fine.
+  3. Trust policy, instance profile, IMDS settings: correct.
+  4. Security group ALB → app on 5001: correct.
+  5. The reason was `FailedHealthChecks` (no answer at all), not `ResponseCodeMismatch` (a 503), so the app wasn't listening.
+  6. Code: `listen()` only runs after the database connects, which pointed at Atlas.
+  7. CloudTrail's `sourceIPAddress`: the instance left AWS from the NAT IP `13.207.124.171`, as designed.
+  8. **The decisive test:** a temporary `0.0.0.0/0` entry on Atlas made the server healthy within seconds.
+- **Root cause:** the Atlas allowlist entry for the NAT IP existed but wasn't in effect.
+- **Fix:** the entry was deleted and re-added, and the temporary entry removed. The server was replaced, so it had to make a fresh connection; it went healthy with only the NAT IP allowed.
+- **Lesson:** rule causes out with evidence, layer by layer (IAM → network → app → external service), and finish with one clean either/or test.
+
+## INC-007: Frontend build failed on Linux
+- **Where:** `streamly-frontend` #1. **Impact:** frontend not deployed.
+- **Symptom:** `@swc/core: Failed to load native binding`.
+- **Debug:** counted the platform-specific packages in `package-lock.json` now and before the audit fix. The Linux entries had **never** been there, so the audit fix wasn't to blame: the lockfile had been created on Windows (a known npm bug records only the current platform's optional binaries).
+- **Fix:** removed `node_modules` and the lockfile and regenerated both.
+- **Verified:** ran exactly what Jenkins runs (`npm ci`, lint, audit, build) **inside the Linux agent image** before pushing.
+- **Lesson:** "works on my machine" isn't proof; test in the environment CI uses.
+
+## INC-008: Firebase key printed in the build log
+- **Where:** `streamly-frontend`, found while fixing INC-007. **Impact:** SEV-2 security. The key is public by design for web apps, but secrets in logs must never happen.
+- **Cause:** Jenkins runs shell steps with `set -x`, which echoes every command with its values.
+- **Fix:** `set +x` around the step that reads it; the log shows only its length.
+- **Lesson:** review build logs for secrets after adding any credential to a pipeline.
+
+## INC-009: DNS validation records "known only after apply"
+- **Where:** Phase 1, foundation plan. **Impact:** plan failed; nothing changed.
+- **Symptom:** `Invalid for_each argument … local.validation_records will be known only after apply`.
+- **Cause:** the `for_each` map was keyed by the ACM validation record names, which AWS only generates when the certificate is created.
+- **Fix:** key it by values known at plan time, `toset([var.domain_name, "origin.${var.domain_name}"])`, and look each record up with `one([...])`.
+- **Lesson:** `for_each` keys must be known at plan time; only the values can be unknown.
+
+## INC-010: CloudFront apply failed: "inconsistent final plan"
+- **Where:** Phase 1, `streamly-infra` #10 (platform apply). **Impact:** apply stopped after 49 of 57 resources.
+- **Symptom:** `Provider produced inconsistent final plan … module.cdn.aws_cloudfront_distribution.this … origin_request_policy_id: was null, but now cty.StringVal("b689b0a8-…")`.
+- **Debug:** the value that "changed" came from a data source (an AWS managed cache policy) inside the CDN module. I had just added `depends_on = [aws_route53_record.origin]` to that module, and a module-level `depends_on` defers **every data source in the module** to apply time. Their values were unknown in the plan and appeared during the apply, which the provider reports as inconsistent.
+- **Fix:** removed the module `depends_on`. The dependency now comes through an input value (`origin_domain_name = trimsuffix(aws_route53_record.origin.fqdn, ".")`), so Terraform still creates the record first. #11 added the remaining 8 resources.
+- **Lesson:** never put `depends_on` on a module that contains data sources; pass a value instead.
+
+## INC-011: Site not resolving after a rebuild
+- **Where:** after a platform rebuild. **Impact:** SEV-3; only the user's own network.
+- **Symptom:** "streamlyhub.click is not responding" even though the pipeline had succeeded.
+- **Debug:** the records existed in Route 53 and public resolvers answered; the user's router returned no address.
+- **Cause:** while the platform was down, the A record didn't exist. The router (or the ISP's DNS) looked it up, got "no such record", and **cached that negative answer**.
+- **Fix:** nothing in AWS. Use mobile data or another DNS server, or wait for the cache to expire.
+- **Follow-up (backlog):** keep a placeholder record while the platform is down to avoid negative caching.
+
+## INC-012: Laptop CLI got AuthFailure from EC2 only
+- **Where:** the operator's laptop during Phase 2. **Impact:** SEV-3; Jenkins was unaffected.
+- **Symptom:** `AuthFailure … DescribeInstances: AWS was not able to validate the provided access credentials`, while STS and RDS calls worked.
+- **Ruled out:**
+  - Account status: PAID/ACTIVE, credits left.
+  - Quarantine policies or leaked keys: none.
+  - The Jenkins role: EC2 calls worked fine there.
+  - The laptop clock: compared with the EC2 endpoint's `Date` header.
+- **Fix:** `aws login` again. A browser console sign-in alone didn't refresh the CLI session.
+
+## INC-013: Laptop disk full
+- **Impact:** SEV-3; Terraform couldn't download providers (only 1.6 GB free).
+- **Cause:** each stack's `.terraform/providers` holds about 800 MB.
+- **Fix:** removed the bootstrap and ci provider caches (re-downloaded by `terraform init` when needed; the state files stay). The user freed more space afterwards.
+
+## INC-014: Database parameter rejected by PostgreSQL 18
+- **Where:** `streamly-infra` #20 (data apply). **Impact:** apply failed; the database was not configured.
+- **Symptom:** `InvalidParameterValue: Invalid parameter value: 1 for: log_connections allowed values are: receipt, authentication, authorization, setup_durations, all`.
+- **Cause:** PostgreSQL 18 turned `log_connections` from on/off into a list of stages.
+- **Debug:** `aws rds describe-engine-default-parameters --db-parameter-group-family postgres18` to read the allowed values and apply type of every parameter we set.
+- **Fix:** `value = "all"`. The parameter group also got `name_prefix`, since `create_before_destroy` needs the replacement to have a different name (PR #2).
+- **Lesson:** check parameter types against the exact engine family before a major version upgrade.
+
+## INC-015: Lambda reserved concurrency rejected
+- **Where:** `streamly-infra` #21 (data apply). **Impact:** apply failed; the auto-stop Lambda was marked tainted.
+- **Symptom:** `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10]`.
+- **Debug:** `aws lambda get-account-settings` showed an account limit of **10** concurrent executions. New accounts start low, and AWS always keeps 10 unreserved, so reserving even 1 was impossible.
+- **Fix:** removed reserved concurrency (the function is triggered by rare events anyway). Also set `rds.force_ssl` to `apply_method = "pending-reboot"`, which stopped a perpetual diff (PR #3).
+
+## INC-016: Plans always showed the Lambda as changed
+- **Impact:** SEV-3; noise. Every plan from the laptop showed a Lambda update.
+- **Cause:** `archive_file` records file permission bits, which differ between a Windows and a Linux checkout, so the zip hash differed.
+- **Fix:** `output_file_mode = "0644"`. Verified the same hash from Windows and from Linux (PR #4).
+- **Lesson:** a plan that always shows a change hides real changes; fix the noise.
+
+---
+
+## INC-017: API down (502): migrations rejected the database certificate
+**SEV-1.** The first deploy of the PostgreSQL version (Phase 3). The site loaded, but every API call returned 502 for about 30 minutes, until the fixed image replaced the servers.
+
+### Trigger
+`streamly-release` #4, the first deploy where the servers talk to RDS PostgreSQL: backend #4 (tests 15/15, AMI `ami-07198b390b390d12a`), then platform apply #25 (44 resources) and frontend #4. **All green.** The pipeline has no post-deploy health check, so it reported success while the API was down.
+
+### Symptoms
+- Live end-to-end test: the first call got an HTML page instead of JSON.
+- `/` → 200 (served by S3); `/api/health` → **502 from `awselb`**.
+- Both targets `unhealthy`, reason `Target.FailedHealthChecks`. Database `available`.
+
+### How it was traced
+| # | Check | Evidence | Conclusion |
+|---|---|---|---|
+| 1 | `curl` each layer, reading `server` / `x-cache` headers | `/` from AmazonS3; `/api/*` 502 from awselb | CloudFront and frontend fine; no working server behind the ALB |
+| 2 | `aws elbv2 describe-target-health` | Both `FailedHealthChecks` | Instances up, nothing answering on 5001 |
+| 3 | `aws ec2 get-console-output` | `streamly-api.service` starting, nothing after | Boot fine; the app log isn't on the console (dead end) |
+| 4 | **CloudTrail** `GetParametersByPath`, `GetSecretValue`, `Decrypt` | All OK, **repeated every few seconds** by both instances | Config and password fine; the app is **crash-looping** (it re-fetches config on every start) |
+| 5 | **RDS log** in CloudWatch (`/aws/rds/instance/streamly-dev/postgresql`) | `connection received: host=10.20.10.51` then `could not accept SSL connection: BAD_PACKET_LENGTH`, every few seconds | Network, security groups, port fine; failure is in the **TLS handshake**, before authentication |
+| 6 | SSM Run Command → `journalctl` | `AccessDenied` (see open problems) | Dead end; prove the theory another way |
+| 7 | "What's different from my Phase 3 TLS test?" | The test bundle held **1** CA; the RDS bundle holds many | Hypothesis: the migration tool treats a bundle differently |
+| 8 | **Local reproduction:** PostgreSQL with TLS, a 2-CA bundle with the right CA **second** | Migrations: `P1011 … certificate verify failed (unable to get local issuer certificate)`. App pool: OK | **Confirmed:** the migration engine reads only the first certificate |
+| 9 | The real bundle + `aws rds describe-db-instances` | 114 certificates, #1 = `sa-east-1 Root CA RSA2048 G1`; the DB uses `rds-ca-rsa2048-g1` = **#29** | Full explanation |
+
+### Root cause
+At startup the server runs `prisma migrate deploy` before it listens. That engine reads **only the first certificate** of the file given as `sslcert`. The RDS global bundle holds 114 CAs (38 regions × 3 key types), and the first is São Paulo's. So every migration attempt rejected our real Mumbai database. The server exited before `listen()`, systemd restarted it, and this looped forever. The app's own connection pool (node-postgres) reads the whole bundle and was never the problem.
+
+**Why testing missed it:** the Phase 3 TLS test used a one-CA bundle, where "first" and "right" are the same certificate.
+
+### Fix (PR #6)
+`server/db/server-ca.js` runs once at startup:
+1. Connect like a PostgreSQL client (SSLRequest, then TLS).
+2. Verify the server against the **full** bundle, hostname included.
+3. Write the **root of the verified chain** to a temporary file.
+
+`migrate.js` passes that file to the engine as `DB_SSL_CA_MIGRATE`. Nothing is pinned, so an RDS CA rotation keeps working, and verification is as strict as before.
+
+### Verification
+- **Local:** TLS PostgreSQL with the real 114-CA bundle and the test CA inserted at #29, like RDS:
+
+  | Case | Result |
+  |---|---|
+  | Right server | Migrations and app OK |
+  | Wrong hostname | Refused: "does not match certificate's altnames" |
+  | CA missing from the bundle | Refused: "unable to verify" |
+  | No TLS (laptop/CI path) | OK |
+  | API suite | 15/15 |
+
+- **Production:** the fixed AMI `ami-0db8b9ee99a7ea4fc` came up healthy:
+  - `/api/health` → `{"status":"ok","db":true}`;
+  - live end-to-end test **20/20**;
+  - the RDS log shows `connection authorized: user=streamly_admin database=streamly SSL enabled (protocol=TLSv1.3, …)` from the private subnets;
+  - the `DatabaseConnections` metric went from 0 to 3.
+
+### How production recovered
+The pipeline's rollout failed (INC-018), but the Auto Scaling group (`health_check_type = "ELB"`) replaced the failing instances on its own. New instances resolve their AMI from SSM at launch, and the backend build had already published the fixed image there.
+
+### Lessons and follow-ups
+- Test with production-shaped inputs: the real CA bundle, not a minimal one.
+- **Detection gap:** the release reported SUCCESS while the API was down. Add a post-deploy health or smoke check that fails the release (backlog).
+- **Observability gap:** app logs were unreachable. Ship server logs to CloudWatch and fix Session Manager (backlog).
+- Optional hardening: trust the Mumbai regional bundle (3 CAs) instead of the global one (backlog).
+
+## INC-018: Rolling deploy rejected by AWS
+- **Where:** `streamly-release` #5 → `streamly-backend` #5, rollout stage. **Impact:** SEV-2; the new image was built and published, but the pipeline couldn't replace the running servers.
+- **Trigger:** the first time `rollout.sh` ever ran against a live platform. All earlier releases ran while the platform was down, so the rollout was skipped.
+- **Symptom:** `ValidationError … StartInstanceRefresh: The AutoRollback parameter cannot be set to true when the DesiredConfiguration parameter is empty`.
+- **Debug:**
+  - Read the script's preferences (`"AutoRollback": true`) and the launch template, which uses `image_id = "resolve:ssm:…"`.
+  - AWS documentation: auto rollback needs a desired configuration, and **can't** roll back a launch template whose AMI comes from an SSM parameter. So the setting could never have worked with our design.
+- **Fix (PR #7):** removed `AutoRollback`. The safety net stays `MinHealthyPercentage = 100`: an old instance is terminated only once its replacement is healthy, so a bad image leaves the old ones serving. A failed or timed-out refresh is now cancelled, and `ROLLBACK_TO_AMI` on `streamly-backend` restores the previous image.
+- **Verified:** `bash -n` and shellcheck passed. A live zero-downtime rollout test is still pending (open problems).
+- **Lesson:** code paths that only run in certain states (here, "platform up during a release") need their own test before they're needed.
+
+---
+
+## Open problems
+| Problem | Effect | Next step |
+|---|---|---|
+| Session Manager / SSM Run Command returns `AccessDenied`, though the instances show **Online** in SSM | Can't open a shell or read `journalctl` on the servers, which slowed INC-017 | Investigate the agent's registration and the instance role (backlog) |
+| No post-deploy health gate in `streamly-release` | A broken deploy is reported green (INC-017) | Add a smoke-test stage (backlog) |
+| `rollout.sh` without AutoRollback is untested live | The next release to a running platform is its first real run | Rolling-update test ("Test 2") |
+| Packer warning: `ec2:DescribeInstanceTypeOfferings` not allowed for `streamly-ci-backend` | Cosmetic; Packer picks a subnet itself | Optionally grant the read-only action |
