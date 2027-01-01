@@ -21,127 +21,179 @@ import { addToHistory } from "../redux/historySlice";
 import Recommendation from "../components/Recommendation";
 import api, { getErrorMessage } from "../api";
 import Message from "../components/Message";
+import Avatar from "../components/Avatar";
+import { media } from "../utils/media";
 
 const Container = styled.div`
   display: flex;
   gap: 24px;
-  height: 100vh;
+  max-width: 1760px;
+  margin: 0 auto;
+
+  @media (max-width: 1099px) {
+    flex-direction: column;
+    gap: 16px;
+  }
 `;
+
 const Content = styled.div`
-  flex: 5;
-  overflow-y: auto;
-  &::-webkit-scrollbar {
-    display: none;
+  flex: 1;
+  min-width: 0;
+`;
+
+const Side = styled.aside`
+  flex: 0 0 402px;
+  min-width: 0;
+
+  @media (max-width: 1099px) {
+    flex: none;
+  }
+  &:empty {
+    display: none; /* no other videos: the player gets the full width */
+  }
+`;
+
+// Black 16:9 box; on phones it spans the full width and (held upright) stays
+// pinned under the top bar while the page scrolls.
+const Player = styled.div`
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+
+  video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: calc(100dvh - 56px - 160px);
+    background: #000;
   }
 
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-`;
-
-const VideoWrapper = styled.div`
-  position: relative;
-  width: 100%;
-
-  iframe {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    border: none;
+  ${media.phone} {
+    margin: -12px -12px 0;
+    border-radius: 0;
+  }
+  @media (max-width: 699px) and (orientation: portrait) {
+    position: sticky;
+    top: 56px;
+    z-index: 900;
   }
 `;
 
 const Title = styled.h1`
-  font-size: 18px;
-  font-weight: 400;
-  margin-top: 20px;
-  margin-bottom: 10px;
+  margin-top: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
   color: ${({ theme }) => theme.text};
+  overflow-wrap: anywhere;
+
+  ${media.phone} {
+    font-size: 18px;
+  }
 `;
 
-const Details = styled.div`
+const Row = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-`;
-
-const Info = styled.span`
-  color: ${({ theme }) => theme.textSoft};
-`;
-
-const Buttons = styled.div`
-  display: flex;
-  gap: 20px;
-`;
-
-const Button = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  color: ${({ theme }) => theme.text};
-`;
-
-const Hr = styled.hr`
-  margin: 15px 0px;
-  border: 0.5px solid ${({ theme }) => theme.soft};
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
 `;
 
 const Channel = styled.div`
   display: flex;
-  justify-content: space-between;
-`;
-
-const ChannelInfo = styled.div`
-  display: flex;
-  gap: 20px;
-`;
-
-const ChannelImage = styled.img`
-  width: 50px;
-  height: 50px;
-  border-radius: 50%;
-`;
-
-const ChannelDetail = styled.div`
-  display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
   color: ${({ theme }) => theme.text};
 `;
 
-const ChannelName = styled.span`
-  font-weight: 500;
-`;
+const ChannelText = styled.div`
+  min-width: 0;
+  line-height: 1.3;
 
-const ChannelCounter = styled.span`
-  margin-top: 5px;
-  margin-bottom: 20px;
-  color: ${({ theme }) => theme.textSoft};
-  font-size: 12px;
-`;
-
-const Description = styled.p`
-  font-size: 14px;
+  strong {
+    display: block;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  span {
+    font-size: 12px;
+    color: ${({ theme }) => theme.textSoft};
+  }
 `;
 
 const Subscribe = styled.button`
-  background-color: #cc1a00;
-  font-weight: 500;
-  color: white;
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 16px;
   border: none;
-  border-radius: 3px;
-  height: max-content;
-  padding: 10px 15px;
+  border-radius: 999px;
+  background-color: ${({ $on, theme }) => ($on ? theme.soft : theme.text)};
+  color: ${({ $on, theme }) => ($on ? theme.text : theme.bg)};
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
-  min-width: 110px;
-  text-align: center;
 `;
 
-const VideoFrame = styled.video`
-  width: 100%;
-  max-height: 500px;
-  background: black;
+// Like / dislike / share: one row; scrolls sideways on narrow phones.
+const Actions = styled.div`
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  ${media.phone} {
+    width: 100%;
+  }
+`;
+
+const Pill = styled.button`
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background-color: ${({ theme }) => theme.soft};
+  color: ${({ theme }) => theme.text};
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+
+  svg {
+    font-size: 20px;
+  }
+  &:active {
+    filter: brightness(1.2);
+  }
+`;
+
+const DescriptionBox = styled.div`
+  margin: 12px 0 24px;
+  padding: 12px;
+  border-radius: 12px;
+  background-color: ${({ theme }) => theme.soft};
+  color: ${({ theme }) => theme.text};
+  font-size: 14px;
+  line-height: 1.5;
+
+  strong {
+    font-weight: 500;
+  }
+  p {
+    margin-top: 4px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 `;
 
 const Video = () => {
@@ -251,47 +303,48 @@ const Video = () => {
   return (
     <Container>
       <Content>
-        <VideoWrapper>
-          <VideoFrame src={video.videoUrl} autoPlay controls />
-        </VideoWrapper>
+        <Player>
+          <video src={video.videoUrl} autoPlay controls playsInline />
+        </Player>
         <Title>{video.title}</Title>
-        <Details>
-          <Info>
-            {video.views} views • {format(video.createdAt)}
-          </Info>
-          <Buttons>
-            <Button onClick={() => handleReaction("like")}>
+        <Row>
+          <Channel>
+            <Avatar src={channel.img} name={channel.name} size={40} />
+            <ChannelText>
+              <strong>{channel.name}</strong>
+              <span>
+                {channel.subscribers ?? 0} subscriber{channel.subscribers === 1 ? "" : "s"}
+              </span>
+            </ChannelText>
+            {!isOwnChannel && (
+              <Subscribe type="button" $on={isSubscribed} onClick={handleSubscribe}>
+                {isSubscribed ? "Subscribed" : "Subscribe"}
+              </Subscribe>
+            )}
+          </Channel>
+          <Actions>
+            <Pill type="button" aria-pressed={liked} onClick={() => handleReaction("like")}>
               {liked ? <ThumbUpIcon /> : <ThumbUpOutlinedIcon />} {video.likes?.length || 0}
-            </Button>
-            <Button onClick={() => handleReaction("dislike")}>
+            </Pill>
+            <Pill type="button" aria-pressed={disliked} onClick={() => handleReaction("dislike")}>
               {disliked ? <ThumbDownIcon /> : <ThumbDownOffAltOutlinedIcon />} Dislike
-            </Button>
-            <Button onClick={handleShare}>
-              <ReplyOutlinedIcon /> {copied ? "Link copied!" : "Share"}
-            </Button>
-          </Buttons>
-        </Details>
-        <Hr />
-        <Channel>
-          <ChannelInfo>
-            <ChannelImage src={channel.img || undefined} alt=""></ChannelImage>
-            <ChannelDetail>
-              <ChannelName>{channel.name}</ChannelName>
-              <ChannelCounter>{channel.subscribers ?? 0} subscribers</ChannelCounter>
-              <Description>{video.desc}</Description>
-            </ChannelDetail>
-          </ChannelInfo>
-          {!isOwnChannel && (
-            <Subscribe onClick={handleSubscribe}>
-              {isSubscribed ? "SUBSCRIBED" : "SUBSCRIBE"}
-            </Subscribe>
-          )}
-        </Channel>
-        <Hr />
-
+            </Pill>
+            <Pill type="button" onClick={handleShare}>
+              <ReplyOutlinedIcon style={{ transform: "scaleX(-1)" }} /> {copied ? "Link copied!" : "Share"}
+            </Pill>
+          </Actions>
+        </Row>
+        <DescriptionBox>
+          <strong>
+            {video.views} view{video.views === 1 ? "" : "s"} • {format(video.createdAt)}
+          </strong>
+          {video.desc && <p>{video.desc}</p>}
+        </DescriptionBox>
         <Comments videoId={video._id} videoOwnerId={video.userId} />
       </Content>
-      <Recommendation tags={video.tags} currentId={video._id} />
+      <Side>
+        <Recommendation tags={video.tags} currentId={video._id} />
+      </Side>
     </Container>
   );
 };

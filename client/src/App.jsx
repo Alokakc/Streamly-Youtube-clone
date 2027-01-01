@@ -1,58 +1,109 @@
-import { styled, createGlobalStyle, ThemeProvider } from "styled-components";
+import { useEffect, useState } from "react";
+import { createGlobalStyle, styled, ThemeProvider } from "styled-components";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { useDispatch, useSelector } from "react-redux";
 import Menu from "./components/Menu";
 import Navbar from "./components/Navbar";
+import BottomNav from "./components/BottomNav";
 import { darkTheme, lightTheme } from "./utils/Theme";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { media, useScreen } from "./utils/media";
 import Home from "./pages/Home";
 import Video from "./pages/Video";
 import SignIn from "./pages/SignIn";
-import { useDispatch, useSelector } from "react-redux";
-import { useEffect } from "react";
 import Search from "./pages/Search";
 import api from "./api";
 import { loginSuccess, logout } from "./redux/userSlice";
 
 const GlobalStyle = createGlobalStyle`
-  * {
+  *, *::before, *::after {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
   }
-
-  html, body { 
-    height: 100%;
+  html {
+    -webkit-text-size-adjust: 100%; /* no font inflation when a phone rotates */
   }
-
-  #root {
-    height: 100%;
+  body {
+    background-color: ${({ theme }) => theme.bg};
+    color: ${({ theme }) => theme.text};
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
   }
-
+  img, video {
+    max-width: 100%;
+    display: block;
+  }
+  button, input, textarea {
+    font: inherit;
+    color: inherit;
+  }
+  a {
+    color: inherit;
+  }
 `;
 
-const Container = styled.div`
+// The page scrolls as a whole (not inner panels), so phones can hide their
+// address bar and scrolling feels native.
+const Body = styled.div`
   display: flex;
-  height: 100vh;
+  align-items: flex-start;
 `;
-const Main = styled.div`
-  flex: 7;
-  overflow-y: auto;
-  background-color: ${({ theme }) => theme.bg};
 
-  /* Initial scrollbar settings */
-  &::-webkit-scrollbar {
-    width: 8px;
+const Main = styled.main`
+  flex: 1;
+  min-width: 0; /* lets wide content shrink instead of pushing the page sideways */
+  padding: 24px;
+  min-height: calc(100dvh - 56px);
+
+  @media (max-width: 1279px) {
+    padding: 16px;
   }
-
-  /* Show scrollbar thumb on hover over the Container */
-  &::-webkit-scrollbar-thumb {
-    background-color: #888;
-    border-radius: 2px;
+  ${media.phone} {
+    padding: 12px 12px calc(68px + env(safe-area-inset-bottom));
   }
 `;
-const Wrapper = styled.div`
-  height: max-content;
-  padding: 22px 26px;
-`;
+
+const Layout = () => {
+  const screen = useScreen();
+  const location = useLocation();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false); // desktop: full sidebar or icon rail
+
+  // A new page or a rotated screen closes the drawer.
+  useEffect(() => setDrawerOpen(false), [location.pathname, location.search, screen]);
+
+  const toggleMenu = () => (screen === "desktop" ? setCollapsed((c) => !c) : setDrawerOpen((o) => !o));
+  const sidebar = screen === "desktop" ? (collapsed ? "rail" : "full") : screen === "tablet" ? "rail" : null;
+
+  return (
+    <>
+      <Navbar onMenuClick={toggleMenu} />
+      <Body>
+        {sidebar && <Menu variant={sidebar} />}
+        <Main>
+          <Routes>
+            <Route path="/">
+              <Route index element={<Home key="random" type="random" />} />
+              <Route path="trends" element={<Home key="trend" type="trend" />} />
+              <Route path="subscriptions" element={<Home key="sub" type="sub" />} />
+              <Route path="library" element={<Home key="library" type="library" />} />
+              <Route path="history" element={<Home key="history" type="history" />} />
+              <Route path="tag/:tag" element={<Home key={`tag-${location.pathname}`} type="tag" />} />
+              <Route path="search" element={<Search />} />
+              <Route path="signin" element={<SignIn />} />
+              <Route path="video">
+                <Route path=":id" element={<Video />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<Home key="random" type="random" />} />
+          </Routes>
+        </Main>
+      </Body>
+      {screen !== "desktop" && <Menu variant="drawer" open={drawerOpen} onClose={() => setDrawerOpen(false)} />}
+      {screen === "phone" && <BottomNav />}
+    </>
+  );
+};
 
 function App() {
   const { currentTheme } = useSelector((state) => state.theme);
@@ -69,35 +120,17 @@ function App() {
       });
   }, [dispatch]);
 
+  // Colour of the phone's status bar / browser UI follows the theme.
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", (currentTheme ? darkTheme : lightTheme).bgLighter);
+  }, [currentTheme]);
+
   return (
     <ThemeProvider theme={currentTheme ? darkTheme : lightTheme}>
       <GlobalStyle />
-      <Container>
-        <BrowserRouter>
-          <Menu />
-          <Main>
-            <Navbar />
-            <Wrapper>
-              <Routes>
-                <Route path="/">
-                  <Route index element={<Home key="random" type="random" />} />
-                  <Route path="trends" element={<Home key="trend" type="trend" />} />
-                  <Route path="subscriptions" element={<Home key="sub" type="sub" />} />
-                  <Route path="library" element={<Home key="library" type="library" />} />
-                  <Route path="history" element={<Home key="history" type="history" />} />
-                  <Route path="tag/:tag" element={<Home key="tag" type="tag" />} />
-                  <Route path="search" element={<Search />} />
-                  <Route path="signin" element={<SignIn />} />
-                  <Route path="video">
-                    <Route path=":id" element={<Video />} />
-                  </Route>
-                </Route>
-                <Route path="*" element={<Home key="random" type="random" />} />
-              </Routes>
-            </Wrapper>
-          </Main>
-        </BrowserRouter>
-      </Container>
+      <BrowserRouter>
+        <Layout />
+      </BrowserRouter>
     </ThemeProvider>
   );
 }

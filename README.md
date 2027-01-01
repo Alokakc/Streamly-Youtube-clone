@@ -68,6 +68,7 @@ flowchart LR
 - ✅ Feeds: random, trending, subscriptions, categories (by tag), search
 - ✅ Library (your uploads) and watch history
 - ✅ Light / dark mode
+- ✅ Works on phones, tablets, laptops and big monitors: bottom tab bar + slide-in menu on phones, icon rail on tablets, full sidebar on desktop
 - ✅ Sessions last 7 days; logging out ends them on the server immediately
 
 ---

@@ -1,145 +1,255 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import AccountCircleOutlinedIcon from "@mui/icons-material/AccountCircleOutlined";
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
-import { Link, useNavigate } from "react-router-dom";
-import { useDispatch, useSelector } from "react-redux";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import VideoCallOutlinedIcon from "@mui/icons-material/VideoCallOutlined";
+import LogoutIcon from "@mui/icons-material/Logout";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useDispatch, useSelector } from "react-redux";
 import { logout } from "../redux/userSlice";
 import Upload from "./Upload.jsx";
+import Logo, { IconButton } from "./Logo";
+import Avatar from "./Avatar";
+import { media } from "../utils/media";
 import api from "../api";
 
-const Container = styled.div`
+const Container = styled.header`
   position: sticky;
   top: 0;
-  background-color: ${({ theme }) => theme.bgLighter};
-  height: 56px;
   z-index: 1000;
-`;
-
-const Wrapper = styled.div`
+  height: 56px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  height: 100%;
-  padding: 0px 20px;
-  position: relative;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px;
+  background-color: ${({ theme }) => theme.bg};
+
+  ${media.phone} {
+    gap: 4px;
+    padding: 0 4px 0 0;
+  }
 `;
 
-const SearchBar = styled.div`
-  width: 40%;
-  position: absolute;
-  left: 0;
-  right: 0;
-  margin: auto;
+// Desktop/tablet: always visible in the middle. Phone: hidden until the search
+// icon is tapped, then it takes over the whole bar.
+const SearchForm = styled.form`
+  flex: 0 1 640px;
+  min-width: 0;
   display: flex;
   align-items: center;
+  gap: 4px;
+
+  ${media.phone} {
+    display: ${({ $open }) => ($open ? "flex" : "none")};
+    position: absolute;
+    inset: 0;
+    padding: 0 8px 0 4px;
+    background-color: ${({ theme }) => theme.bg};
+  }
 `;
 
-const StyledSearchIcon = styled(SearchOutlinedIcon)`
-  position: absolute;
-  right: 10px; /* Align icon to the right */
-  top: 50%;
-  transform: translateY(-50%);
-  color: #888;
-  cursor: pointer;
+const BackButton = styled(IconButton)`
+  ${media.notPhone} {
+    display: none;
+  }
+`;
+
+const SearchField = styled.div`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  height: 40px;
+  border: 1px solid ${({ theme }) => theme.soft};
+  border-radius: 999px;
+  overflow: hidden;
+
+  &:focus-within {
+    border-color: #1c62b9;
+  }
 `;
 
 const Input = styled.input`
-  width: 100%;
-  padding: 10px;
-  font-size: 16px;
-  color: #333;
-  background-color: transparent;
-  border: 1px solid #ccc;
-  border-radius: 22px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 16px;
+  border: none;
+  outline: none;
+  background: transparent;
   color: ${({ theme }) => theme.text};
+  font-size: 16px; /* 16px stops iPhones zooming in on focus */
 
-  /* Placeholder styling */
-  ::placeholder {
-    color: #888;
-    opacity: 0.8;
+  &::placeholder {
+    color: ${({ theme }) => theme.textSoft};
   }
-
-  /* Additional hover effect */
-  &:hover {
-    border-color: #888;
+  &::-webkit-search-cancel-button {
+    display: none;
   }
 `;
 
-const Button = styled.button`
-  padding: 5px 15px; /* 0.3125rem = 5px, 0.9375rem = 15px */
-  background-color: transparent;
-  border: 1px solid #3ea6ff; /* 0.0625rem = 1px */
+const SearchButton = styled.button`
+  width: 60px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-left: 1px solid ${({ theme }) => theme.soft};
+  background-color: ${({ theme }) => theme.bgLighter};
+  color: ${({ theme }) => theme.text};
+  cursor: pointer;
+
+  ${media.phone} {
+    width: 48px;
+  }
+`;
+
+const Right = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+
+  ${media.phone} {
+    gap: 0;
+  }
+`;
+
+const PhoneOnly = styled.span`
+  display: contents;
+  ${media.notPhone} {
+    display: none;
+  }
+`;
+
+const SignInButton = styled(Link)`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px 0 8px;
+  border: 1px solid ${({ theme }) => theme.soft};
+  border-radius: 999px;
   color: #3ea6ff;
-  border-radius: 3px; /* 0.1875rem = 3px */
+  font-size: 14px;
   font-weight: 500;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px; /* 0.3125rem = 5px */
+  text-decoration: none;
+  white-space: nowrap;
+
+  ${media.phone} {
+    margin-right: 8px;
+  }
 `;
 
-const User = styled.div`
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: ${({ theme }) => theme.text};
+const AvatarButton = styled.button`
+  border: none;
+  background: none;
+  padding: 4px;
   cursor: pointer;
-`;
-
-const Avatar = styled.img`
-  width: 32px;
-  height: 32px;
   border-radius: 50%;
-  background-color: #999;
-  cursor: pointer;
 `;
 
-const ProfileInfo = styled.div`
-  font-weight: 500;
+const ProfileMenu = styled.div`
+  position: absolute;
+  top: 52px;
+  right: 12px;
+  width: min(300px, calc(100vw - 24px));
+  padding: 8px 0;
+  border-radius: 12px;
+  background-color: ${({ theme }) => theme.bgLighter};
   color: ${({ theme }) => theme.text};
-  position: absolute; /* Position the dropdown below the profile image */
-  top: 56px; /* Adjust this value to position the dropdown below the image */
-  right: 0;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
-  min-width: 200px; /* Width of the dropdown */
-  z-index: 1000; /* Ensure it's above other elements */
-  border-radius: 5px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  background-color: ${({ theme }) => theme.soft};
+  box-shadow: 0 4px 32px rgba(0, 0, 0, 0.35);
+  z-index: 1100;
 `;
 
-const ProfileName = styled.div`
-  margin: 5px 0;
-  font-size: 14px;
+const ProfileHead = styled.div`
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 16px 14px;
+  border-bottom: 1px solid ${({ theme }) => theme.soft};
+  min-width: 0;
+
+  div {
+    min-width: 0;
+  }
+  strong {
+    display: block;
+    font-weight: 500;
+  }
+  span {
+    display: block;
+    font-size: 13px;
+    color: ${({ theme }) => theme.textSoft};
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 `;
-const ProfileEmail = styled.div`
-  margin: 5px 0;
-  font-size: 14px;
-`;
-const LogOutButton = styled.div`
-  margin: 5px 0;
+
+const MenuButton = styled.button`
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  background: none;
+  color: inherit;
   font-size: 14px;
   cursor: pointer;
+  text-align: left;
+
+  &:active {
+    background-color: ${({ theme }) => theme.soft};
+  }
+  ${media.hover} {
+    &:hover {
+      background-color: ${({ theme }) => theme.soft};
+    }
+  }
 `;
 
-const Navbar = () => {
+const Navbar = ({ onMenuClick }) => {
   const { currentUser } = useSelector((state) => state.user);
-  const [profileInfoVisible, setProfileInfoVisible] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false); // phones only
   const [q, setQ] = useState("");
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
+  const inputRef = useRef(null);
+  const profileRef = useRef(null);
+
+  // Keep the box in step with the URL (e.g. back button on a search page).
+  useEffect(() => {
+    setQ(location.pathname === "/search" ? new URLSearchParams(location.search).get("q") || "" : "");
+    setProfileOpen(false);
+  }, [location.pathname, location.search]);
+
+  // A tap anywhere else, or Escape, closes the profile menu.
+  useEffect(() => {
+    if (!profileOpen) return;
+    const close = (e) => {
+      if (e.type === "keydown" ? e.key === "Escape" : !profileRef.current?.contains(e.target)) setProfileOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [profileOpen]);
+
+  useEffect(() => {
+    if (searchOpen) inputRef.current?.focus();
+  }, [searchOpen]);
 
   // Ends our session on the server, then Cognito's own sign-in session (its
   // logout page sends the browser back to the app).
-  const handleLogOutEvent = async () => {
-    setProfileInfoVisible(false);
+  const handleLogOut = async () => {
+    setProfileOpen(false);
     dispatch(logout());
     try {
       const res = await api.post("/auth/logout");
@@ -151,55 +261,80 @@ const Navbar = () => {
     }
   };
 
-  const handleSearch = () => {
+  const handleSearch = (e) => {
+    e.preventDefault();
     const query = q.trim();
     if (!query) return;
+    inputRef.current?.blur(); // closes the phone keyboard
+    setSearchOpen(false);
     navigate(`/search?q=${encodeURIComponent(query)}`);
-    setQ("");
   };
 
   return (
     <>
       <Container>
-        <Wrapper>
-          <SearchBar>
+        <Logo onMenuClick={onMenuClick} />
+
+        <SearchForm $open={searchOpen} onSubmit={handleSearch} role="search">
+          <BackButton type="button" aria-label="Close search" onClick={() => setSearchOpen(false)}>
+            <ArrowBackIcon />
+          </BackButton>
+          <SearchField>
             <Input
-              placeholder="search..."
+              ref={inputRef}
+              type="search"
+              enterKeyHint="search"
+              placeholder="Search"
+              aria-label="Search videos"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
             />
-            <StyledSearchIcon onClick={handleSearch} />
-          </SearchBar>
+            <SearchButton type="submit" aria-label="Search">
+              <SearchOutlinedIcon />
+            </SearchButton>
+          </SearchField>
+        </SearchForm>
+
+        <Right>
+          <PhoneOnly>
+            <IconButton type="button" aria-label="Search" onClick={() => setSearchOpen(true)}>
+              <SearchOutlinedIcon />
+            </IconButton>
+          </PhoneOnly>
           {currentUser ? (
             <>
-              <User>
-                <VideoCallOutlinedIcon titleAccess="Upload a video" onClick={() => setOpen(true)} />
-                <Avatar
-                  onClick={() => setProfileInfoVisible((prev) => !prev)}
-                  src={currentUser.img || undefined}
-                  alt=""
-                />
-              </User>
-              {profileInfoVisible && (
-                <ProfileInfo>
-                  <ProfileName>{currentUser.name}</ProfileName>
-                  <ProfileEmail>{currentUser.email}</ProfileEmail>
-                  <LogOutButton onClick={handleLogOutEvent}>Log out</LogOutButton>
-                </ProfileInfo>
-              )}
+              <IconButton type="button" aria-label="Upload a video" title="Upload a video" onClick={() => setUploadOpen(true)}>
+                <VideoCallOutlinedIcon />
+              </IconButton>
+              <div ref={profileRef}>
+                <AvatarButton type="button" aria-label="Account" aria-expanded={profileOpen} onClick={() => setProfileOpen((v) => !v)}>
+                  <Avatar src={currentUser.img} name={currentUser.name} size={32} />
+                </AvatarButton>
+                {profileOpen && (
+                  <ProfileMenu>
+                    <ProfileHead>
+                      <Avatar src={currentUser.img} name={currentUser.name} size={40} />
+                      <div>
+                        <strong>{currentUser.name}</strong>
+                        <span>{currentUser.email}</span>
+                      </div>
+                    </ProfileHead>
+                    <MenuButton type="button" onClick={handleLogOut}>
+                      <LogoutIcon fontSize="small" /> Sign out
+                    </MenuButton>
+                  </ProfileMenu>
+                )}
+              </div>
             </>
           ) : (
-            <Link to="/signin" style={{ textDecoration: "none" }}>
-              <Button>
-                <AccountCircleOutlinedIcon />
-                SIGN IN
-              </Button>
-            </Link>
+            <SignInButton to="/signin">
+              <AccountCircleOutlinedIcon />
+              Sign in
+            </SignInButton>
           )}
-        </Wrapper>
+        </Right>
       </Container>
-      {open && <Upload setOpen={setOpen} />}
+      {uploadOpen && <Upload setOpen={setUploadOpen} />}
     </>
   );
 };

@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import styled from "styled-components";
 import Card from "../components/Card";
 import api, { getErrorMessage } from "../api";
 import Message from "../components/Message";
+import VideoGrid, { Heading } from "../components/VideoGrid";
 
-const Container = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-`;
 
 const Search = () => {
   const [videos, setVideos] = useState([]);
@@ -44,11 +39,12 @@ const Search = () => {
   if (videos.length === 0) return <Message>No videos match “{q}”.</Message>;
 
   return (
-    <Container>
+    <VideoGrid>
+      <Heading as="h1">Results for “{q}”</Heading>
       {videos.map((video) => (
         <Card key={video._id} video={video} onDelete={removeVideo} />
       ))}
-    </Container>
+    </VideoGrid>
   );
 };
 
