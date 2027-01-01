@@ -4,65 +4,72 @@ import { format } from "timeago.js";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { useSelector } from "react-redux";
 import api, { getErrorMessage } from "../api";
+import Avatar from "./Avatar";
 
 const Container = styled.div`
   display: flex;
-  gap: 10px;
-  margin: 30px 0px;
-  width: 100%;
+  gap: 12px;
+  margin: 20px 0;
 `;
 
-const Wrapper = styled.div`
-  display: flex;
-  justify-content: space-between;
+const Body = styled.div`
   flex: 1;
-`;
-
-const Avater = styled.img`
-  width: 50px;
-  height: 50px;
-  border-radius: 50%;
-`;
-
-const Details = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  min-width: 0;
   color: ${({ theme }) => theme.text};
 `;
 
-const Name = styled.span`
+const Name = styled.div`
   font-size: 13px;
   font-weight: 500;
+  margin-bottom: 4px;
 `;
 
 const Date = styled.span`
   font-size: 12px;
   font-weight: 400;
   color: ${({ theme }) => theme.textSoft};
-  margin-left: 5px;
+  margin-left: 6px;
 `;
 
-const Text = styled.span`
+const Text = styled.p`
   font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 `;
 
-const Menu = styled.div`
+const More = styled.div`
+  position: relative;
+  flex: 0 0 auto;
+`;
+
+const MoreButton = styled.button`
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-top: -6px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: ${({ theme }) => theme.text};
+  cursor: pointer;
+`;
+
+const Dropdown = styled.button`
   position: absolute;
-  background-color: ${({ theme }) => theme.bg};
-  border: 1px solid lightgray;
-  padding: 5px 10px;
-  color: ${({ theme }) => theme.text};   
-  top: 30px;
+  top: 32px;
   right: 0;
   z-index: 10;
-  box-shadow: 0px 2px 6px rgba(0, 0, 0, 0.2);
+  padding: 10px 16px;
+  white-space: nowrap;
+  border: none;
+  border-radius: 10px;
+  background-color: ${({ theme }) => theme.bgLighter};
+  color: ${({ theme }) => theme.text};
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  font-size: 14px;
   cursor: pointer;
-  border-radius: 3px;
-`;
-
-const IconWrapper = styled.div`
-  position: relative;
 `;
 
 const Comment = ({ comment, videoOwnerId, onDelete }) => {
@@ -98,21 +105,26 @@ const Comment = ({ comment, videoOwnerId, onDelete }) => {
 
   return (
     <Container>
-      <Avater src={channel.img || undefined} alt=""></Avater>
-      <Wrapper>
-        <Details>
-          <Name>
-            {channel.name || "Deleted user"} <Date>{format(comment.createdAt)}</Date>
-          </Name>
-          <Text>{comment.desc}</Text>
-        </Details>
-        {canDelete && (
-          <IconWrapper>
-            <MoreVertIcon onClick={() => setShowMenu((prev) => !prev)} />
-            {showMenu && <Menu onClick={handleDelete}>Delete</Menu>}
-          </IconWrapper>
-        )}
-      </Wrapper>
+      <Avatar src={channel.img} name={channel.name} size={40} />
+      <Body>
+        <Name>
+          {channel.name || "Deleted user"}
+          <Date>{format(comment.createdAt)}</Date>
+        </Name>
+        <Text>{comment.desc}</Text>
+      </Body>
+      {canDelete && (
+        <More>
+          <MoreButton type="button" aria-label="Comment actions" onClick={() => setShowMenu((prev) => !prev)}>
+            <MoreVertIcon fontSize="small" />
+          </MoreButton>
+          {showMenu && (
+            <Dropdown type="button" onClick={handleDelete}>
+              Delete
+            </Dropdown>
+          )}
+        </More>
+      )}
     </Container>
   );
 };

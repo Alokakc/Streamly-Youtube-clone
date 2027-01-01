@@ -4,14 +4,21 @@ import styled from "styled-components";
 import api from "../api";
 
 const Container = styled.div`
-  flex: 2;
-  overflow-y: auto;
-  &::-webkit-scrollbar {
-    display: none;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+`;
 
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+// Only when the list sits below the video (tablets and phones).
+const Heading = styled.h2`
+  display: none;
+  font-size: 16px;
+  font-weight: 500;
+  color: ${({ theme }) => theme.text};
+
+  @media (max-width: 1099px) {
+    display: block;
+  }
 `;
 
 const Recommendation = ({ tags, currentId }) => {
@@ -33,13 +40,15 @@ const Recommendation = ({ tags, currentId }) => {
     };
   }, [tagKey]);
 
+  const others = videos.filter((video) => video._id !== currentId);
+  if (others.length === 0) return null;
+
   return (
     <Container>
-      {videos
-        .filter((video) => video._id !== currentId)
-        .map((video) => (
-          <Card type="small" key={video._id} video={video} />
-        ))}
+      <Heading>Up next</Heading>
+      {others.map((video) => (
+        <Card type="small" key={video._id} video={video} />
+      ))}
     </Container>
   );
 };

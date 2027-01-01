@@ -1,26 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import styled from "styled-components";
 import { Link, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import Card from "../components/Card";
 import api, { getErrorMessage } from "../api";
 import { removeFromHistory } from "../redux/historySlice";
 import Message from "../components/Message";
+import VideoGrid, { Heading } from "../components/VideoGrid";
 
-const Container = styled.div`
-  display: flex;
-  justify-content: space-around;
-  flex-wrap: wrap;
-  gap: 20px;
-`;
-
-const Heading = styled.h2`
-  width: 100%;
-  font-size: 20px;
-  font-weight: 500;
-  color: ${({ theme }) => theme.text};
-  text-transform: capitalize;
-`;
 
 const HEADINGS = {
   trend: "Trending",
@@ -93,14 +79,14 @@ const Home = ({ type }) => {
   }
 
   return (
-    <Container>
+    <VideoGrid>
       {heading && <Heading>{heading}</Heading>}
       {message ? (
         <Message>{message}</Message>
       ) : (
         list.map((video) => <Card key={video._id} video={video} onDelete={removeVideo} />)
       )}
-    </Container>
+    </VideoGrid>
   );
 };
 

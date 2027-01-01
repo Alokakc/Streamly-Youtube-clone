@@ -10,12 +10,8 @@ const Container = styled.div`
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 90vh;
+  min-height: calc(100dvh - 56px - 96px);
   color: ${({ theme }) => theme.text};
-  @media (max-width: 1400px) {
-    height: 100vh;
-    margin-top: 40px;
-  }
 `;
 
 const Wrapper = styled.div`
@@ -24,9 +20,11 @@ const Wrapper = styled.div`
   flex-direction: column;
   background-color: ${({ theme }) => theme.bgLighter};
   border: 1px solid ${({ theme }) => theme.soft};
-  padding: 30px 50px;
+  border-radius: 16px;
+  padding: 32px clamp(20px, 6vw, 48px);
   gap: 14px;
-  width: 350px;
+  width: 100%;
+  max-width: 400px;
 `;
 
 const Title = styled.h1`
@@ -41,8 +39,8 @@ const SubTitle = styled.p`
 
 const Button = styled.a`
   width: 100%;
-  border-radius: 3px;
-  padding: 10px 20px;
+  border-radius: 999px;
+  padding: 12px 20px;
   background-color: ${({ $primary }) => ($primary ? "#065fd4" : "transparent")};
   border: 1px solid ${({ $primary, theme }) => ($primary ? "#065fd4" : theme.soft)};
   color: ${({ $primary, theme }) => ($primary ? "#fff" : theme.text)};

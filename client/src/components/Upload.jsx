@@ -1,74 +1,123 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import styled from "styled-components";
 import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import api, { getErrorMessage } from "../api";
+import { media } from "../utils/media";
 
 const Container = styled.div`
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  top: 0;
-  left: 0;
-  background-color: #000000a7;
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 2000;
+  padding: 16px;
+  background-color: rgba(0, 0, 0, 0.65);
+
+  ${media.phone} {
+    padding: 0;
+  }
 `;
 
 const Wrapper = styled.div`
-  width: 600px;
-  height: 550px;
-  background-color: ${({ theme }) => theme.bgLighter};
-  color: ${({ theme }) => theme.text};
-  padding: 20px;
+  position: relative;
+  width: 100%;
+  max-width: 600px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px;
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  position: relative;
+  gap: 14px;
+  background-color: ${({ theme }) => theme.bgLighter};
+  color: ${({ theme }) => theme.text};
+
+  ${media.phone} {
+    height: 100%;
+    max-width: none;
+    border-radius: 0;
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+  }
 `;
 
-const Close = styled.div`
+const Close = styled.button`
   position: absolute;
-  top: 20px;
-  right: 20px;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
   cursor: pointer;
 `;
 
 const Title = styled.h1`
-  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  padding-right: 40px;
 `;
 
 const Input = styled.input`
+  width: 100%;
   border: 1px solid ${({ theme }) => theme.soft};
   color: ${({ theme }) => theme.text};
-  border-radius: 3px;
-  padding: 10px;
+  border-radius: 8px;
+  padding: 12px;
   background-color: transparent;
+  font-size: 16px;
+
+  &::file-selector-button {
+    margin-right: 12px;
+    padding: 6px 14px;
+    border: none;
+    border-radius: 999px;
+    background-color: ${({ theme }) => theme.soft};
+    color: ${({ theme }) => theme.text};
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
 `;
 
 const Desc = styled.textarea`
+  width: 100%;
   border: 1px solid ${({ theme }) => theme.soft};
   color: ${({ theme }) => theme.text};
-  border-radius: 3px;
-  padding: 10px;
+  border-radius: 8px;
+  padding: 12px;
   background-color: transparent;
+  font-size: 16px;
+  resize: vertical;
 `;
 
 const Button = styled.button`
-  padding: 10px 20px;
-  background-color: ${({ theme }) => theme.soft};
+  height: 44px;
+  margin-top: 4px;
   border: none;
-  color: ${({ theme }) => theme.textSoft};
-  border-radius: 3px;
+  border-radius: 999px;
+  background-color: #3ea6ff;
+  color: #0f0f0f;
+  font-size: 15px;
   font-weight: 500;
   cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+  }
 `;
 
 const Label = styled.label`
   font-size: 14px;
+  color: ${({ theme }) => theme.textSoft};
+  margin-bottom: -8px;
 `;
 
 const MAX_VIDEO_MB = 500;
@@ -82,6 +131,15 @@ const Upload = ({ setOpen }) => {
   const [tags, setTags] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+
+  // The page behind the dialog must not scroll.
+  useEffect(() => {
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = overflow;
+    };
+  }, []);
 
   const validate = () => {
     if (!video || !img || !title.trim() || !desc.trim()) {
@@ -135,7 +193,7 @@ const Upload = ({ setOpen }) => {
   return (
     <Container>
       <Wrapper>
-        <Close onClick={() => !isLoading && setOpen(false)}>
+        <Close type="button" aria-label="Close" onClick={() => !isLoading && setOpen(false)}>
           <CloseOutlinedIcon />
         </Close>
         <Title>Upload a New Video</Title>
@@ -149,7 +207,7 @@ const Upload = ({ setOpen }) => {
         />
         <Desc
           placeholder="Description"
-          rows={8}
+          rows={5}
           value={desc}
           onChange={(e) => setDesc(e.target.value)}
         />

@@ -1,96 +1,160 @@
-import { useEffect, useState } from "react";
-import styled from "styled-components";
+import { useEffect, useRef, useState } from "react";
+import styled, { css } from "styled-components";
 import { Link } from "react-router-dom";
 import { format } from "timeago.js";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { useSelector } from "react-redux";
 import api, { getErrorMessage } from "../api";
+import Avatar from "./Avatar";
+import { media } from "../utils/media";
 
-const Container = styled.div`
-  width: 360px;
-  margin-bottom: ${(props) => (props.type === "small" ? "10px" : "46px")};
-  display: ${(props) => props.type === "small" && "flex"};
-  gap: 10px;
+// type "small": thumbnail beside the text (recommendations next to a video).
+// Otherwise: thumbnail on top, the grid decides the width.
+const Container = styled.article`
+  position: relative;
+  min-width: 0;
 
-  @media (max-width: 1400px) {
-    width: 300px;
-    margin-bottom: 23px;
-  }
+  ${({ $small }) =>
+    $small &&
+    css`
+      display: flex;
+      gap: 8px;
+    `}
 `;
 
-const Image = styled.img`
-  width: ${(props) => (props.type === "small" ? "190px" : "300px")};
-  height: ${(props) => (props.type === "small" ? "120px" : "182px")};
-  background-color: #999;
-  flex: 1;
-  cursor: pointer;
+const Thumb = styled(Link)`
+  display: block;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background-color: ${({ theme }) => theme.soft};
+
+  ${({ $small }) =>
+    $small &&
+    css`
+      flex: 0 0 168px;
+      border-radius: 8px;
+      align-self: flex-start;
+    `}
+  ${media.phone} {
+    border-radius: ${({ $small }) => ($small ? "8px" : "0")};
+  }
+  @media (min-width: 540px) and (max-width: 699px) {
+    border-radius: ${({ $small }) => ($small ? "8px" : "12px")};
+  }
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.2s ease;
+  }
+  ${media.hover} {
+    &:hover img {
+      transform: scale(1.03);
+    }
+  }
 `;
 
 const Details = styled.div`
   display: flex;
-  margin-top: ${(props) => props.type !== "small" && "16px"};
   gap: 12px;
+  min-width: 0;
   flex: 1;
+  padding-top: ${({ $small }) => ($small ? "0" : "12px")};
+
+  ${media.phone} {
+    padding-left: ${({ $small }) => ($small ? "0" : "12px")};
+    padding-right: ${({ $small }) => ($small ? "0" : "4px")};
+  }
+  @media (min-width: 540px) and (max-width: 699px) {
+    padding-left: 0;
+  }
 `;
 
-const ChannelImage = styled.img`
-  height: 36px;
-  width: 36px;
-  border-radius: 50%;
-  background-color: #999;
-  display: ${(props) => props.type === "small" && "none"};
+const Texts = styled(Link)`
+  flex: 1;
+  min-width: 0;
+  text-decoration: none;
 `;
 
-const Title = styled.h1`
-  font-size: 16px;
+const Title = styled.h3`
+  font-size: ${({ $small }) => ($small ? "14px" : "16px")};
   font-weight: 500;
+  line-height: 1.4;
   color: ${({ theme }) => theme.text};
+  /* at most two lines, then "…" */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 `;
 
-const ChannelName = styled.h2`
-  font-size: 14px;
+const Meta = styled.div`
+  margin-top: 4px;
+  font-size: ${({ $small }) => ($small ? "12px" : "14px")};
+  line-height: 1.5;
   color: ${({ theme }) => theme.textSoft};
-  margin: 9px 0px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `;
 
-const Info = styled.div`
-  font-size: 14px;
-  color: ${({ theme }) => theme.textSoft};
+const More = styled.div`
+  position: relative;
+  flex: 0 0 auto;
+  align-self: flex-start;
 `;
 
-const Texts = styled.div``;
+const MoreButton = styled.button`
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -6px -8px 0 0;
 
-const Wrapper = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex: 1;
+  ${media.phone} {
+    margin-right: 0;
+  }
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: ${({ theme }) => theme.text};
+  cursor: pointer;
+
+  &:active {
+    background-color: ${({ theme }) => theme.soft};
+  }
 `;
 
-const Menu = styled.div`
+const Dropdown = styled.button`
   position: absolute;
-  background-color: ${({ theme }) => theme.bg};
-  border: 1px solid lightgray;
-  padding: 5px 10px;
-  color: ${({ theme }) => theme.text};
-  top: 30px;
+  top: 32px;
   right: 0;
   z-index: 10;
-  box-shadow: 0px 2px 6px rgba(0, 0, 0, 0.2);
-  cursor: pointer;
-  border-radius: 3px;
-`;
-
-const IconWrapper = styled.div`
-  position: relative;
   display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  white-space: nowrap;
+  border: none;
+  border-radius: 10px;
+  background-color: ${({ theme }) => theme.bgLighter};
+  color: ${({ theme }) => theme.text};
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  font-size: 14px;
+  cursor: pointer;
 `;
 
 const Card = ({ type, video, onDelete }) => {
+  const small = type === "small";
   const [channel, setChannel] = useState({});
   const [imgUrl, setImgUrl] = useState("");
   const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef(null);
   const { currentUser } = useSelector((state) => state.user);
 
   // Only the uploader gets the delete option.
@@ -111,6 +175,14 @@ const Card = ({ type, video, onDelete }) => {
     };
   }, [video._id, video.userId]);
 
+  // A tap outside closes the menu.
+  useEffect(() => {
+    if (!showMenu) return;
+    const close = (e) => !menuRef.current?.contains(e.target) && setShowMenu(false);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [showMenu]);
+
   const handleDelete = async () => {
     setShowMenu(false);
     if (!window.confirm(`Delete "${video.title}"? This can't be undone.`)) return;
@@ -122,29 +194,45 @@ const Card = ({ type, video, onDelete }) => {
     }
   };
 
+  const to = `/video/${video._id}`;
+  const views = `${video.views} view${video.views === 1 ? "" : "s"}`;
+
   return (
-    <Container type={type}>
-      <Link to={`/video/${video._id}`} style={{ textDecoration: "none" }}>
-        <Image type={type} src={imgUrl || undefined} alt={video.title} />
-      </Link>
-      <Wrapper>
-        <Details type={type}>
-          <ChannelImage type={type} src={channel.img || undefined} alt="" />
-          <Texts>
-            <Title>{video.title}</Title>
-            <ChannelName>{channel.name}</ChannelName>
-            <Info>
-              {video.views} views • {format(video.createdAt)}
-            </Info>
-          </Texts>
-        </Details>
+    <Container $small={small}>
+      <Thumb to={to} $small={small} aria-label={video.title}>
+        {imgUrl && <img src={imgUrl} alt="" loading="lazy" />}
+      </Thumb>
+      <Details $small={small}>
+        {!small && <Avatar src={channel.img} name={channel.name} size={36} />}
+        <Texts to={to}>
+          <Title $small={small}>{video.title}</Title>
+          {small ? (
+            <>
+              <Meta $small>{channel.name}</Meta>
+              <Meta $small style={{ marginTop: 0 }}>
+                {views} • {format(video.createdAt)}
+              </Meta>
+            </>
+          ) : (
+            <Meta>
+              {channel.name && `${channel.name} • `}
+              {views} • {format(video.createdAt)}
+            </Meta>
+          )}
+        </Texts>
         {isOwner && (
-          <IconWrapper>
-            <MoreVertIcon onClick={() => setShowMenu((prev) => !prev)} />
-            {showMenu && <Menu onClick={handleDelete}>Delete</Menu>}
-          </IconWrapper>
+          <More ref={menuRef}>
+            <MoreButton type="button" aria-label="More actions" onClick={() => setShowMenu((v) => !v)}>
+              <MoreVertIcon fontSize="small" />
+            </MoreButton>
+            {showMenu && (
+              <Dropdown type="button" onClick={handleDelete}>
+                <DeleteOutlineIcon fontSize="small" /> Delete
+              </Dropdown>
+            )}
+          </More>
         )}
-      </Wrapper>
+      </Details>
     </Container>
   );
 };
