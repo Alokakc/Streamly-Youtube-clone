@@ -11,16 +11,18 @@ datasource db {
   provider = "postgresql" // the URL comes from prisma.config.js
 }
 
+// Sign-in (passwords, Google, email verification) is Amazon Cognito's job;
+// this table only holds the profile. cognitoSub is the Cognito user's id.
 model User {
   id         String   @id @default(uuid())
+  cognitoSub String   @unique @map("cognito_sub")
   name       String   @unique
   email      String   @unique
-  password   String? // bcrypt hash; null for Google-only accounts. Never returned (global omit)
   img        String?
-  fromGoogle Boolean  @default(false) @map("from_google")
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
+  sessions      Session[]
   videos        Video[]
   comments      Comment[]
   reactions     Reaction[]
@@ -28,6 +30,22 @@ model User {
   subscribers   Subscription[] @relation("channel") // users following this channel
 
   @@map("users")
+}
+
+// A signed-in browser. The cookie holds a random token; only its SHA-256
+// hash is stored, so a database leak doesn't hand out live sessions.
+// Deleting the row signs the browser out immediately.
+model Session {
+  id        String   @id // sha256(token), hex
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt]) // cleanup of expired sessions
+  @@map("sessions")
 }
 
 // "subscriber follows channel". The primary key makes subscribing idempotent.

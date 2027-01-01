@@ -136,15 +136,17 @@ const Navbar = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
+  // Ends our session on the server, then Cognito's own sign-in session (its
+  // logout page sends the browser back to the app).
   const handleLogOutEvent = async () => {
+    setProfileInfoVisible(false);
+    dispatch(logout());
     try {
-      await api.post("/auth/logout");
+      const res = await api.post("/auth/logout");
+      window.location.assign(res.data.logoutUrl);
     } catch (err) {
       // Even if the server can't be reached, sign out locally.
       console.error("Logout request failed:", err);
-    } finally {
-      setProfileInfoVisible(false);
-      dispatch(logout());
       navigate("/");
     }
   };

@@ -1,18 +1,14 @@
 import express from "express";
-import { signup, signin, googleAuth, logout } from "../controllers/auth.js";
+import { callback, login, logout, me } from "../controllers/auth.js";
+import { validateSession } from "../middleware/validateSession.js";
 
+// Sign-in itself happens on Amazon Cognito's pages; these routes connect the
+// app to it (see auth/cognito.js).
 const router = express.Router();
 
-// Create a user
-router.post("/signup", signup);
-
-// Sign in
-router.post("/signin", signin);
-
-// Google Auth (expects a Firebase ID token in { idToken })
-router.post("/google", googleAuth);
-
-// Log out
+router.get("/login", login); // ?screen=signup opens the sign-up form
+router.get("/callback", callback);
+router.get("/me", validateSession, me);
 router.post("/logout", logout);
 
 export default router;

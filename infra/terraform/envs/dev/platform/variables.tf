@@ -54,9 +54,3 @@ variable "detailed_monitoring" {
   type    = bool
   default = true
 }
-
-variable "firebase_project_id" {
-  description = "Firebase project whose Google sign-in tokens the API accepts."
-  type        = string
-  default     = "video-bfc99"
-}

@@ -17,14 +17,13 @@ export const videoInclude = { reactions: { select: { userId: true, type: true } 
 
 const idsOf = (reactions = [], type) => reactions.filter((r) => r.type === type).map((r) => r.userId);
 
-// The signed-in user's own account (no password: it is never loaded).
+// The signed-in user's own account.
 export const toUser = (u) =>
   u && {
     _id: u.id,
     name: u.name,
     email: u.email,
     img: u.img,
-    fromGoogle: u.fromGoogle,
     subscribers: u._count?.subscribers ?? 0,
     subscribedUsers: (u.subscriptions ?? []).map((s) => s.channelId),
     createdAt: u.createdAt,

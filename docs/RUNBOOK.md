@@ -10,7 +10,7 @@ Region: `ap-south-1`. Environment: `dev`. Account-specific names use the account
 
 - Docker Desktop (Jenkins runs in it), Git, Terraform >= 1.10, AWS CLI v2
 - An AWS admin session for the one-time steps: `aws login` (or SSO)
-- Firebase project (Google sign-in)
+- A Google Cloud project, for "Continue with Google" (step 1.4)
 - `server/.env` and `client/.env` filled in (see README). They are the source for the
   secrets in step 3 and are never committed.
 
@@ -27,11 +27,14 @@ terraform -chdir=infra/terraform/bootstrap apply
 terraform -chdir=infra/terraform/ci init
 terraform -chdir=infra/terraform/ci apply
 
-# 3. Application secrets into SSM (SecureString). Reads server/.env and client/.env,
-#    prints only parameter names. A fresh random JWT secret is generated for AWS.
+# 3. (legacy, removed in the clean-up phase) old app secrets into SSM
 bash scripts/put-app-secrets.sh dev
 
-# 4. Jenkins (generates the admin password, SSH key and AWS key files, all git-ignored)
+# 4. Google sign-in: see "Google OAuth client" below, then (in your own terminal,
+#    it asks for the values with hidden input):
+bash scripts/put-google-oauth.sh dev
+
+# 5. Jenkins (generates the admin password, SSH key and AWS key files, all git-ignored)
 cd infra/jenkins
 ./setup.sh
 docker compose up -d --build
@@ -43,14 +46,29 @@ Open <http://localhost:8080>, sign in as `admin` with the password from
 
 > Jenkins builds from **GitHub `master`**. Merge changes there before running a pipeline.
 
+### Google OAuth client (once)
+
+Google Cloud Console -> APIs & Services:
+
+1. **OAuth consent screen**: app name *Streamly*, user type *External*, authorised domain
+   `amazoncognito.com`. While in *Testing* mode, add the Google accounts that may sign in
+   as test users.
+2. **Credentials -> Create credentials -> OAuth client ID -> Web application**:
+   - Authorised JavaScript origin: `https://streamlyhub.auth.ap-south-1.amazoncognito.com`
+   - Authorised redirect URI: `https://streamlyhub.auth.ap-south-1.amazoncognito.com/oauth2/idpresponse`
+3. Store the client ID and secret with `bash scripts/put-google-oauth.sh dev` (never in chat,
+   git or `.env`). The data stack reads them and connects Google to Cognito.
+
+To build the data stack without Google (email + password only): apply it with
+`enable_google_sign_in = false`.
+
 ## 2. First deploy
 
 | Step | Jenkins job | Parameters | Notes |
 |---|---|---|---|
 | 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Network, buckets, NAT Elastic IP, certificates. Approve the plan |
-| 2 | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create). The pipeline stops it afterwards if the platform is down |
+| 2 | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create) and the Cognito user pool with its login pages. Needs the Google client in SSM (step 1.4). The pipeline stops the database afterwards if the platform is down |
 | 3 | `streamly-release` | | backend AMI -> platform apply (approve the plan) -> frontend. ~25 min |
-| 4 | (manual, **once**) | | Firebase console -> Authentication -> Settings -> Authorized domains: add `streamlyhub.click` for Google sign-in |
 
 The app URL is the `app_url` output, also stored in SSM `/streamly/dev/deploy/app_url`.
 
@@ -68,6 +86,8 @@ curl -s https://streamlyhub.click/api/health    # {"status":"ok","db":true}
 | React app (`client/`) | `streamly-frontend` |
 | Infrastructure (`infra/terraform`) | `streamly-infra` with `ACTION=plan`, review, then `apply` |
 | Rotate a secret | edit `.env` locally, `bash scripts/put-app-secrets.sh dev`, then `streamly-backend` (servers read config at boot) |
+| Rotate the Google OAuth secret | New secret in Google Cloud Console, `bash scripts/put-google-oauth.sh dev`, then `STACK=data` apply |
+| Remove old uploads after the Cognito switch | The Phase 4 migration deleted pre-Cognito accounts and their rows; their files stay in the media bucket under `videos/<old-id>/` and `thumbnails/<old-id>/`. Delete them in the S3 console if wanted |
 
 ### Roll back the API
 
@@ -101,10 +121,14 @@ cat /opt/streamly/VERSION                          # which git SHA this image ru
 | `/api/*` returns 403 "Forbidden" | Request reached the ALB without the origin header | Only CloudFront may call the ALB; use the CloudFront URL, never the ALB DNS |
 | `/api/health` returns 503 / `"db":false` | Servers can't query PostgreSQL | Database stopped (`STACK=platform` apply starts it), or check `journalctl -u streamly-api` for TLS/auth errors |
 | 502/504 from CloudFront | No healthy target | EC2 -> Target groups -> `streamly-dev-api` -> health; `journalctl -u streamly-api` on the instance |
-| Service won't start, log says `streamly-fetch-config: <KEY> missing under ...` | SSM secrets not set, or the platform stack's DB settings are missing | `bash scripts/put-app-secrets.sh dev`; re-apply the platform |
+| Service won't start, log says `streamly-fetch-config: <KEY> missing under ...` | `COGNITO_*` missing (data stack not applied) or the platform's DB settings are missing | Apply `STACK=data`, then the platform |
 | Service restarts, log says `Database not ready` / `P1011` | Migrations or TLS to RDS failed | The full error is in `journalctl -u streamly-api`; P1011 = certificate problem, P1000 = wrong credentials |
-| `streamly-infra` platform apply fails at Preflight | No AMI or no secrets yet | Run `streamly-backend` / `put-app-secrets.sh` first (the release job does the AMI) |
-| Google sign-in popup fails (`auth/unauthorized-domain`) | `streamlyhub.click` not authorized in Firebase | Step 2.4 (once) |
+| `streamly-infra` platform apply fails at Preflight | No AMI, or sign-in not configured | Run `streamly-backend` (the release job does the AMI); apply `STACK=data` for `COGNITO_*` |
+| Data stack plan fails: `ParameterNotFound ... GOOGLE_CLIENT_ID` | Google OAuth client not stored yet | `bash scripts/put-google-oauth.sh dev` (step 1.4) |
+| Google page says `redirect_uri_mismatch` | The OAuth client's redirect URI is wrong | It must be exactly `https://streamlyhub.auth.ap-south-1.amazoncognito.com/oauth2/idpresponse` |
+| Google says "Access blocked: app not verified" / user not allowed | Consent screen in *Testing* mode | Add the account as a test user (or publish the app) |
+| Back on the site with "Sign-in failed" | The callback couldn't finish | `journalctl -u streamly-api`: line `Sign-in callback failed: ...` says why |
+| Verification / reset emails don't arrive | Cognito's built-in sender allows 50 emails a day | Wait, or configure Amazon SES |
 | Platform apply stops at Preflight: `No database streamly-dev` | The data stack isn't built | `STACK=data`, `ACTION=apply` first |
 | Site doesn't resolve right after a rebuild, but works on mobile data | Your router cached "no such name" while the platform was down | Wait, or use DNS 8.8.8.8 / 1.1.1.1 and `ipconfig /flushdns` |
 | Browser shows a certificate error, or the site doesn't resolve | Platform not up (the DNS records belong to it), or DNS still propagating after an apply | Wait a few minutes; `nslookup streamlyhub.click` should return CloudFront addresses |

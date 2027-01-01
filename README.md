@@ -41,7 +41,6 @@ flowchart LR
 - **Redux Toolkit** + **redux-persist** for state management
 - **Styled Components** for scoped styling
 - **React Router DOM** for navigation
-- **Firebase Auth** for Google sign-in
 - **MUI icons**
 - **Axios** for HTTP requests (one shared client in `src/api.js`)
 
@@ -49,25 +48,27 @@ flowchart LR
 - **Node.js (22.18+) + Express.js** REST API
 - **PostgreSQL + Prisma ORM** (schema, migrations applied at startup, foreign keys with cascading deletes)
 - **node:test** end-to-end API tests against a real PostgreSQL (also run by the backend pipeline)
-- **JWT** in an httpOnly cookie for authentication & protected routes
+- **Amazon Cognito** sign-in (OAuth 2.0 authorization code + PKCE, handled by the server; ID tokens verified with **jose**)
+- **Server-side sessions** in PostgreSQL behind an httpOnly, SameSite=Strict cookie (real logout: the session row is deleted)
 - **AWS SDK v3** — pre-signed URLs for uploading to and streaming from S3
-- **bcrypt**, **dotenv**, **cookie-parser**, **cors**
+- **dotenv**, **cookie-parser**, **cors**
 
 ### ☁️ Cloud & Storage
 - **AWS S3** — video & thumbnail files (uploaded straight from the browser with pre-signed URLs)
-- **Amazon RDS for PostgreSQL** — users, videos, comments, likes, subscriptions
+- **Amazon RDS for PostgreSQL** — profiles, sessions, videos, comments, likes, subscriptions
+- **Amazon Cognito** — accounts: email + password (with email verification and password reset) or Google
 
 ---
 
 ## 🔐 Features
 
-- ✅ Sign up / sign in with email, or with Google (the server verifies Google's ID token)
+- ✅ Sign up / sign in with email + password or with Google, on Amazon Cognito's pages
 - ✅ Upload & stream videos
 - ✅ Like, dislike, comment, share and subscribe
 - ✅ Feeds: random, trending, subscriptions, categories (by tag), search
 - ✅ Library (your uploads) and watch history
 - ✅ Light / dark mode
-- ✅ Expired sessions sign you out automatically
+- ✅ Sessions last 7 days; logging out ends them on the server immediately
 
 ---
 
@@ -76,7 +77,6 @@ flowchart LR
 ```
 root
 ├── client              # React frontend
-│   ├── .env            # VITE_API_KEY=   (must be in client/, not client/src/)
 │   └── src
 │       ├── api.js      # shared axios client (calls /api, proxied to the server)
 │       ├── components
@@ -84,38 +84,42 @@ root
 │       └── redux
 ├── server              # Express backend
 │   ├── .env
+│   ├── auth            # Cognito: login redirect, code exchange, ID token check
 │   ├── controllers
+│   ├── db              # Prisma client, sessions, DB config/TLS, migrations runner
 │   ├── middleware
-│   ├── models
+│   ├── prisma          # schema.prisma + migrations
 │   ├── routes
-│   └── utils           # S3 client, Google token check, helpers
+│   ├── test            # end-to-end API tests (with a fake Cognito)
+│   └── utils           # S3 client, helpers
 ├── infra
 │   ├── terraform       # bootstrap, ci (Jenkins IAM), modules/, envs/dev/{foundation,platform}
 │   ├── packer          # golden AMI template
 │   ├── ansible         # roles baked into the AMI
 │   └── jenkins         # Jenkins controller + agent (Docker, JCasC)
 ├── jenkins             # the 4 Jenkinsfiles + their scripts
-├── scripts             # one-off admin scripts (secrets into SSM)
+├── scripts             # one-off admin scripts (secrets into SSM, Google OAuth client)
 ├── docs                # architecture + runbook
 └── README.md
 ```
 
-#### `/client/.env`
-```
-VITE_API_KEY=<firebase web api key>
-```
+The client needs no `.env`: it has no secrets.
 
 #### `/server/.env`
 ```
 DATABASE_URL=postgresql://streamly:streamly@localhost:5432/streamly
 PORT=5001
-ACCESS_TOKEN_SECRET=<jwt_secret>
 AWS_ACCESS_KEY_ID=<your_aws_key>
 AWS_SECRET_ACCESS_KEY=<your_aws_secret>
 AWS_REGION=<your_s3_region>
 S3_BUCKET_NAME=<your_bucket_name>
-FIREBASE_PROJECT_ID=<your_firebase_project_id>
 CLIENT_URL=http://localhost:5173
+# Sign-in: the dev user pool also accepts http://localhost:5173 as a callback.
+# Values are in SSM under /streamly/dev/app/COGNITO_* (created by the data stack).
+COGNITO_DOMAIN=https://streamlyhub.auth.ap-south-1.amazoncognito.com
+COGNITO_USER_POOL_ID=<user pool id>
+COGNITO_CLIENT_ID=<app client id>
+COGNITO_CLIENT_SECRET=<app client secret>
 ```
 
 Your S3 bucket needs a CORS rule that allows `PUT` and `GET` from `http://localhost:5173`, so the browser can upload and play files.
@@ -151,7 +155,7 @@ The client calls `/api/...`; Vite proxies those requests to `http://localhost:50
 - Building a cloud-based media platform end-to-end
 - Managing file uploads to AWS S3 with pre-signed URLs
 - Implementing state management with Redux Toolkit
-- Handling secure auth flows with JWT cookies and Google sign-in
+- Handling secure auth flows: OAuth 2.0 with PKCE against Amazon Cognito, server-side sessions
 - Designing responsive, dynamic UIs using React and styled-components
 
 ## 📬 Contact

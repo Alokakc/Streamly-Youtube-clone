@@ -1,121 +1,100 @@
-import bcrypt from "bcrypt";
 import asyncHandler from "express-async-handler";
 import { prisma } from "../db/client.js";
 import { toUser, userInclude } from "../db/serialize.js";
-import { setAuthCookie, cookieOptions } from "../utils/helpers.js";
-import { verifyFirebaseIdToken } from "../utils/verifyFirebaseToken.js";
+import { authorizeRequest, cognitoConfig, exchangeCode, logoutUrl } from "../auth/cognito.js";
+import {
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  createSession,
+  deleteExpiredSessions,
+  deleteSession,
+  sessionCookieOptions,
+} from "../db/sessions.js";
+
+// Carries state, nonce and the PKCE verifier from /login to /callback. SameSite
+// "lax" because the callback is a navigation coming from Cognito's site.
+const LOGIN_COOKIE = "oauth_login";
+const loginCookieOptions = {
+  httpOnly: true,
+  sameSite: "lax",
+  secure: process.env.NODE_ENV === "production",
+  path: "/api/auth/callback",
+};
 
 const exists = async (where) => (await prisma.user.count({ where })) > 0;
 
-// @desc Register user
-// @route POST /api/auth/signup
-// @access public
-export const signup = asyncHandler(async (req, res) => {
-  const name = req.body.name?.trim();
-  const email = req.body.email?.trim().toLowerCase();
-  const { password } = req.body;
+// The app's profile for a Cognito user: found by Cognito id, else by the same
+// (verified) email signed in another way (email/password vs Google), else new.
+const profileFor = async (claims) => {
+  const email = String(claims.email).toLowerCase();
+  const bySub = await prisma.user.findUnique({ where: { cognitoSub: claims.sub }, include: userInclude });
+  if (bySub) return bySub;
 
-  if (!name || !email || !password) {
-    res.status(400);
-    throw new Error("All fields are mandatory!");
-  }
-  if (password.length < 6) {
-    res.status(400);
-    throw new Error("Password must be at least 6 characters");
+  const byEmail = await prisma.user.findUnique({ where: { email } });
+  if (byEmail) {
+    return prisma.user.update({ where: { id: byEmail.id }, data: { cognitoSub: claims.sub }, include: userInclude });
   }
 
-  // Friendly messages for the common case; the unique constraints still
-  // decide if two sign-ups race (the error handler turns that into a 400).
-  if (await exists({ email })) {
-    res.status(400);
-    throw new Error("An account with this email already exists");
-  }
-  if (await exists({ name })) {
-    res.status(400);
-    throw new Error("That username is already taken");
-  }
-
-  const hashedPassword = await bcrypt.hash(password, 12);
-  const user = await prisma.user.create({
-    data: { name, email, password: hashedPassword },
+  // Channel names are unique: add a number if the name is taken.
+  const baseName = String(claims.name || email.split("@")[0]).trim().slice(0, 40) || "user";
+  let name = baseName;
+  while (await exists({ name })) name = `${baseName}${Math.floor(1000 + Math.random() * 9000)}`;
+  return prisma.user.create({
+    data: { cognitoSub: claims.sub, email, name, img: claims.picture },
     include: userInclude,
   });
-
-  res.status(201).json(toUser(user));
-});
-
-// @desc Login user
-// @route POST /api/auth/signin
-// @access public
-export const signin = asyncHandler(async (req, res) => {
-  const email = req.body.email?.trim().toLowerCase();
-  const { password } = req.body;
-
-  if (!email || !password) {
-    res.status(400);
-    throw new Error("All fields are mandatory!");
-  }
-
-  // The only query that loads the password hash.
-  const user = await prisma.user.findUnique({
-    where: { email },
-    omit: { password: false },
-    include: userInclude,
-  });
-
-  // Same answer for "no such user", "wrong password" and "Google-only account",
-  // so the endpoint can't be used to find out which emails are registered.
-  const isPasswordCorrect = user?.password && (await bcrypt.compare(password, user.password));
-  if (!isPasswordCorrect) {
-    res.status(401);
-    throw new Error("Wrong email or password");
-  }
-
-  setAuthCookie(res, user);
-  res.status(200).json(toUser(user));
-});
-
-// @desc Sign in / sign up with Google (Firebase)
-// @route POST /api/auth/google
-// @access public
-export const googleAuth = asyncHandler(async (req, res) => {
-  let payload;
-  try {
-    payload = await verifyFirebaseIdToken(req.body.idToken);
-  } catch (err) {
-    res.status(401);
-    throw new Error("Google sign-in could not be verified");
-  }
-
-  if (!payload.email || !payload.email_verified) {
-    res.status(401);
-    throw new Error("Your Google account email is not verified");
-  }
-
-  const email = payload.email.toLowerCase();
-  let user = await prisma.user.findUnique({ where: { email }, include: userInclude });
-
-  if (!user) {
-    // Usernames are unique, so add a suffix if the Google display name is taken.
-    const baseName = (payload.name || email.split("@")[0]).trim();
-    let name = baseName;
-    while (await exists({ name })) {
-      name = `${baseName}${Math.floor(1000 + Math.random() * 9000)}`;
-    }
-    user = await prisma.user.create({
-      data: { name, email, img: payload.picture, fromGoogle: true },
-      include: userInclude,
-    });
-  }
-
-  setAuthCookie(res, user);
-  res.status(200).json(toUser(user));
-});
-
-// @desc Log out (clears the auth cookie)
-// @route POST /api/auth/logout
-// @access public
-export const logout = (req, res) => {
-  res.clearCookie("access_token", cookieOptions);
-  res.status(200).json({ message: "Logged out successfully" });
 };
+
+// @desc  Start signing in (or ?screen=signup): redirect to Cognito's login page
+// @route GET /api/auth/login
+export const login = (req, res) => {
+  const { url, state, nonce, verifier } = authorizeRequest({ signup: req.query.screen === "signup" });
+  res.cookie(LOGIN_COOKIE, { state, nonce, verifier }, { ...loginCookieOptions, maxAge: 10 * 60 * 1000 });
+  res.redirect(302, url);
+};
+
+// @desc  Cognito sends the browser back here with a one-time code
+// @route GET /api/auth/callback
+export const callback = async (req, res) => {
+  const { appUrl } = cognitoConfig();
+  const saved = req.cookies[LOGIN_COOKIE];
+  res.clearCookie(LOGIN_COOKIE, loginCookieOptions);
+  const fail = (reason) => res.redirect(302, `${appUrl}/signin?error=${encodeURIComponent(reason)}`);
+
+  try {
+    if (req.query.error) return fail(String(req.query.error)); // e.g. the user cancelled
+    if (!saved?.state || !req.query.code || req.query.state !== saved.state) return fail("expired");
+
+    const claims = await exchangeCode(String(req.query.code), saved.verifier, saved.nonce);
+    if (!claims.email || String(claims.email_verified) !== "true") return fail("email_not_verified");
+
+    const user = await profileFor(claims);
+    await deleteExpiredSessions();
+    const token = await createSession(user.id);
+    res.cookie(SESSION_COOKIE, token, { ...sessionCookieOptions, maxAge: SESSION_TTL_MS });
+    res.redirect(302, `${appUrl}/`);
+  } catch (err) {
+    console.error("Sign-in callback failed:", err.message);
+    fail("signin_failed");
+  }
+};
+
+// @desc  Who is signed in (the client calls this on start and after the redirect)
+// @route GET /api/auth/me   (session required)
+export const me = asyncHandler(async (req, res) => {
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: userInclude });
+  if (!user) {
+    res.status(401);
+    throw new Error("Your account no longer exists");
+  }
+  res.status(200).json(toUser(user));
+});
+
+// @desc  Sign out: ends the session now, and tells the client where to go so
+//        Cognito ends its own login too
+// @route POST /api/auth/logout
+export const logout = asyncHandler(async (req, res) => {
+  await deleteSession(req.cookies[SESSION_COOKIE]);
+  res.clearCookie(SESSION_COOKIE, sessionCookieOptions);
+  res.status(200).json({ message: "Logged out", logoutUrl: logoutUrl() });
+});

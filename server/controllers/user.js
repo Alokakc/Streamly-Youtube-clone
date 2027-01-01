@@ -1,10 +1,9 @@
 import asyncHandler from "express-async-handler";
-import bcrypt from "bcrypt";
 import { prisma } from "../db/client.js";
 import { publicUserSelect, toPublicUser, toUser, userInclude } from "../db/serialize.js";
 
-// Only these fields may be changed by the user themselves.
-// (subscribers, subscriptions, email and fromGoogle are managed by the server.)
+// Only these fields may be changed by the user themselves. Email and password
+// belong to the Cognito account; subscriptions have their own routes.
 export const updateUser = asyncHandler(async (req, res) => {
   if (req.params.id !== req.user.id) {
     res.status(403);
@@ -18,13 +17,6 @@ export const updateUser = asyncHandler(async (req, res) => {
   if (typeof req.body.img === "string") {
     data.img = req.body.img;
   }
-  if (req.body.password) {
-    if (String(req.body.password).length < 6) {
-      res.status(400);
-      throw new Error("Password must be at least 6 characters");
-    }
-    data.password = await bcrypt.hash(String(req.body.password), 12);
-  }
 
   const updatedUser = await prisma.user.update({
     where: { id: req.params.id },
@@ -34,8 +26,9 @@ export const updateUser = asyncHandler(async (req, res) => {
   res.status(200).json(toUser(updatedUser));
 });
 
-// Deleting an account also deletes its videos, comments, reactions and
-// subscriptions (foreign keys with ON DELETE CASCADE).
+// Deleting an account also deletes its sessions, videos, comments, reactions
+// and subscriptions (foreign keys with ON DELETE CASCADE). The Cognito login
+// itself stays; signing in again creates a fresh, empty profile.
 export const deleteUser = asyncHandler(async (req, res) => {
   if (req.params.id !== req.user.id) {
     res.status(403);

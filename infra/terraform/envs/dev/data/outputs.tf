@@ -22,3 +22,12 @@ output "db_master_secret_arn" {
 output "db_client_security_group_id" {
   value = module.database.client_security_group_id
 }
+
+output "cognito_user_pool_id" {
+  value = aws_cognito_user_pool.this.id
+}
+
+output "cognito_login_domain" {
+  description = "Google's OAuth client must allow <this>/oauth2/idpresponse as a redirect URI."
+  value       = local.cognito_domain
+}

@@ -6,7 +6,7 @@ set -euo pipefail
 prefix="/${PROJECT:-streamly}/${ENVIRONMENT:-dev}"
 required=(
   "${prefix}/api/ami_id"              # golden image (streamly-backend pipeline)
-  "${prefix}/app/ACCESS_TOKEN_SECRET" # secret (scripts/put-app-secrets.sh)
+  "${prefix}/app/COGNITO_CLIENT_ID"   # sign-in (data stack: Cognito user pool)
 )
 
 missing="$(aws ssm get-parameters --names "${required[@]}" --query 'InvalidParameters' --output text)"
@@ -15,7 +15,7 @@ if [[ -n "$missing" && "$missing" != "None" ]]; then
   tr '\t' '\n' <<<"$missing" | sed 's/^/  - /'
   echo
   echo "  api/ami_id               -> run the streamly-backend pipeline first"
-  echo "  app/ACCESS_TOKEN_SECRET  -> run scripts/put-app-secrets.sh (once, as admin)"
+  echo "  app/COGNITO_CLIENT_ID    -> apply the data stack first (STACK=data)"
   exit 1
 fi
 
@@ -26,4 +26,4 @@ if [[ "$state" != "available" ]]; then
   exit 1
 fi
 
-echo "Preflight OK: AMI ${ami} available, secrets present."
+echo "Preflight OK: AMI ${ami} available, sign-in configured."

@@ -177,7 +177,7 @@ Open problems are listed [at the end](#open-problems).
 **SEV-1.** The first deploy of the PostgreSQL version (Phase 3). The site loaded, but every API call returned 502 for about 30 minutes, until the fixed image replaced the servers.
 
 ### Trigger
-`streamly-release` #4, the first deploy where the servers talk to RDS PostgreSQL: backend #4 (tests 15/15, AMI `ami-07198b390b390d12a`), then platform apply #25 (44 resources) and frontend #4. **All green.** The pipeline has no post-deploy health check, so it reported success while the API was down.
+`streamly-release` #4, the first deploy where the servers talk to RDS PostgreSQL: backend #4 (tests 15/15, AMI `ami-07198b390b390d12a`), then platform apply #25 (44 resources) and frontend #4. **All green.** The backend pipeline's smoke test only runs after a rollout to a running platform, and the platform apply (`streamly-infra`) has no health check at all, so the release reported success while the API was down.
 
 ### Symptoms
 - Live end-to-end test: the first call got an HTML page instead of JSON.
@@ -232,7 +232,7 @@ The pipeline's rollout failed (INC-018), but the Auto Scaling group (`health_che
 
 ### Lessons and follow-ups
 - Test with production-shaped inputs: the real CA bundle, not a minimal one.
-- **Detection gap:** the release reported SUCCESS while the API was down. Add a post-deploy health or smoke check that fails the release (backlog).
+- **Detection gap:** the release reported SUCCESS while the API was down. Run the smoke test after the platform apply too, so it fails the release (backlog).
 - **Observability gap:** app logs were unreachable. Ship server logs to CloudWatch and fix Session Manager (backlog).
 - Optional hardening: trust the Mumbai regional bundle (3 CAs) instead of the global one (backlog).
 
@@ -253,6 +253,6 @@ The pipeline's rollout failed (INC-018), but the Auto Scaling group (`health_che
 | Problem | Effect | Next step |
 |---|---|---|
 | Session Manager / SSM Run Command returns `AccessDenied`, though the instances show **Online** in SSM | Can't open a shell or read `journalctl` on the servers, which slowed INC-017 | Investigate the agent's registration and the instance role (backlog) |
-| No post-deploy health gate in `streamly-release` | A broken deploy is reported green (INC-017) | Add a smoke-test stage (backlog) |
+| No smoke test after the platform apply (`streamly-infra`, also inside `streamly-release`) | A broken deploy is reported green (INC-017) | Run `smoke-test.sh` after the apply (backlog) |
 | `rollout.sh` without AutoRollback is untested live | The next release to a running platform is its first real run | Rolling-update test ("Test 2") |
 | Packer warning: `ec2:DescribeInstanceTypeOfferings` not allowed for `streamly-ci-backend` | Cosmetic; Packer picks a subnet itself | Optionally grant the read-only action |

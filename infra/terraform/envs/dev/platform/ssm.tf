@@ -1,22 +1,21 @@
 # Non-secret configuration, read by every API instance at boot
 # (/usr/local/bin/streamly-fetch-config turns the path into an env file).
 #
-# The SECRETS are NOT managed here, so they never appear in Terraform state or
-# code:
-#   /streamly/dev/app/ACCESS_TOKEN_SECRET   SecureString, written once with
-#                                           scripts/put-app-secrets.sh
-#   database user + password                RDS-managed Secrets Manager secret
-#                                           (DB_SECRET_ARN below), read at boot
-# (/streamly/dev/app/MONGO is no longer used; it is deleted in the clean-up phase.)
+# Not here:
+#   database user + password   RDS-managed Secrets Manager secret (DB_SECRET_ARN
+#                              below), read at boot; never in Terraform state
+#   COGNITO_*                  written by the data stack, next to the user pool
+#                              (COGNITO_CLIENT_SECRET is a SecureString)
+# (/streamly/dev/app/MONGO and ACCESS_TOKEN_SECRET are no longer used; they are
+# deleted in the clean-up phase.)
 
 locals {
   app_config = {
-    NODE_ENV            = "production"
-    PORT                = "5001"
-    AWS_REGION          = var.aws_region
-    S3_BUCKET_NAME      = local.foundation.media_bucket_name
-    CLIENT_URL          = "https://${local.app_domain}"
-    FIREBASE_PROJECT_ID = var.firebase_project_id
+    NODE_ENV       = "production"
+    PORT           = "5001"
+    AWS_REGION     = var.aws_region
+    S3_BUCKET_NAME = local.foundation.media_bucket_name
+    CLIENT_URL     = "https://${local.app_domain}"
 
     # PostgreSQL (data stack). The password is NOT here: the server reads it
     # from the RDS-managed Secrets Manager secret named by DB_SECRET_ARN.
