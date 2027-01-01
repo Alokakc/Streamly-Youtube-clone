@@ -41,16 +41,19 @@ variable "asg_desired_capacity" {
 # a fresh instance to 10%; 5-minute metrics make scaling take ~15 minutes.
 
 variable "cpu_target_percent" {
-  type    = number
-  default = 30
+  description = "Target tracking: add/remove instances to keep average CPU here (the load test used 30)."
+  type        = number
+  default     = 60
 }
 
 variable "cpu_credits" {
-  type    = string
-  default = "unlimited"
+  description = "T-instance CPU credits: standard never costs extra (the load test used unlimited)."
+  type        = string
+  default     = "standard"
 }
 
 variable "detailed_monitoring" {
-  type    = bool
-  default = true
+  description = "1-minute EC2 metrics (paid); 5-minute basic metrics are enough outside load tests."
+  type        = bool
+  default     = false
 }

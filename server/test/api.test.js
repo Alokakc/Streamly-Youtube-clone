@@ -147,10 +147,10 @@ const run = Date.now(); // unique names, so the test can run against a used data
 const who = (n) => ({ sub: `sub-${n}-${run}`, email: `${n}${run}@example.com`, name: `${n}${run}` });
 let aliceUser, bobUser, video;
 
-test("health reports the database", async () => {
+test("health reports the database and the running version", async () => {
   const r = await anon("GET", "/health");
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { status: "ok", db: true });
+  assert.deepEqual(r.body, { status: "ok", db: true, version: "dev" }, "no VERSION file outside the image");
 });
 
 test("login redirects to Cognito with PKCE, state and nonce", async () => {

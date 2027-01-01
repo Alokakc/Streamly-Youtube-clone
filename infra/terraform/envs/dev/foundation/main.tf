@@ -22,8 +22,9 @@ module "storage" {
 }
 
 # Outbound IP of the API servers (attached to the NAT Gateway in the platform
-# stack). Kept here so it survives platform rebuilds: MongoDB Atlas allows only
-# this address, and that allowlist entry never has to change.
+# stack). Kept here so it survives platform rebuilds: a fixed address is what a
+# third party's allowlist needs. (It was for MongoDB Atlas, now gone; nothing
+# allowlists it today.)
 resource "aws_eip" "nat" {
   domain = "vpc"
   tags   = { Name = "${var.project}-${var.environment}-nat" }
