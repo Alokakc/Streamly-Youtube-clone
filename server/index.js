@@ -9,6 +9,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import { prisma } from "./db/client.js";
 import { migrateDatabase } from "./db/migrate.js";
+import { readFileSync } from "node:fs";
 
 const app = express();
 
@@ -34,10 +35,21 @@ const dbReachable = () =>
     new Promise((resolve) => setTimeout(() => resolve(false), 2_000).unref()),
   ]).catch(() => false);
 
+// Which build is answering: the git commit the golden image was built from
+// (/opt/streamly/VERSION, written by Ansible), or "dev" on a laptop. During a
+// rolling deploy, some requests show the old version and some the new one.
+const version = (() => {
+  try {
+    return readFileSync(new URL("../VERSION", import.meta.url), "utf8").trim() || "dev";
+  } catch {
+    return "dev";
+  }
+})();
+
 app.get("/api/health", async (req, res) => {
   const dbUp = await dbReachable();
   res.set("Cache-Control", "no-store");
-  res.status(dbUp ? 200 : 503).json({ status: dbUp ? "ok" : "degraded", db: dbUp });
+  res.status(dbUp ? 200 : 503).json({ status: dbUp ? "ok" : "degraded", db: dbUp, version });
 });
 
 // Routes

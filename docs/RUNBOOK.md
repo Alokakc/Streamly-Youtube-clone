@@ -10,7 +10,7 @@ Region: `ap-south-1`. Environment: `dev`. Account-specific names use the account
 
 - Docker Desktop (Jenkins runs in it), Git, Terraform >= 1.10, AWS CLI v2
 - An AWS admin session for the one-time steps: `aws login` (or SSO)
-- A Google Cloud project, for "Continue with Google" (step 1.4)
+- A Google Cloud project, for "Continue with Google" (step 1.3)
 - `server/.env` and `client/.env` filled in (see README). They are the source for the
   secrets in step 3 and are never committed.
 
@@ -27,14 +27,11 @@ terraform -chdir=infra/terraform/bootstrap apply
 terraform -chdir=infra/terraform/ci init
 terraform -chdir=infra/terraform/ci apply
 
-# 3. (legacy, removed in the clean-up phase) old app secrets into SSM
-bash scripts/put-app-secrets.sh dev
-
-# 4. Google sign-in: see "Google OAuth client" below, then (in your own terminal,
+# 3. Google sign-in: see "Google OAuth client" below, then (in your own terminal,
 #    it asks for the values with hidden input):
 bash scripts/put-google-oauth.sh dev
 
-# 5. Jenkins (generates the admin password, SSH key and AWS key files, all git-ignored)
+# 4. Jenkins (generates the admin password, SSH key and AWS key files, all git-ignored)
 cd infra/jenkins
 ./setup.sh
 docker compose up -d --build
@@ -67,7 +64,7 @@ To build the data stack without Google (email + password only): apply it with
 | Step | Jenkins job | Parameters | Notes |
 |---|---|---|---|
 | 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Network, buckets, NAT Elastic IP, certificates. Approve the plan |
-| 2 | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create) and the Cognito user pool with its login pages. Needs the Google client in SSM (step 1.4). The pipeline stops the database afterwards if the platform is down |
+| 2 | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create) and the Cognito user pool with its login pages. Needs the Google client in SSM (step 1.3). The pipeline stops the database afterwards if the platform is down |
 | 3 | `streamly-release` | | backend AMI -> platform apply (approve the plan) -> frontend. ~25 min |
 
 The app URL is the `app_url` output, also stored in SSM `/streamly/dev/deploy/app_url`.
@@ -75,7 +72,7 @@ The app URL is the `app_url` output, also stored in SSM `/streamly/dev/deploy/ap
 Check it:
 
 ```bash
-curl -s https://streamlyhub.click/api/health    # {"status":"ok","db":true}
+curl -s https://streamlyhub.click/api/health    # {"status":"ok","db":true,"version":"<git sha>"}
 ```
 
 ## 3. Day-to-day
@@ -85,7 +82,6 @@ curl -s https://streamlyhub.click/api/health    # {"status":"ok","db":true}
 | API code (`server/`) or Ansible roles | `streamly-backend` (new AMI + rolling deploy, zero downtime) |
 | React app (`client/`) | `streamly-frontend` |
 | Infrastructure (`infra/terraform`) | `streamly-infra` with `ACTION=plan`, review, then `apply` |
-| Rotate a secret | edit `.env` locally, `bash scripts/put-app-secrets.sh dev`, then `streamly-backend` (servers read config at boot) |
 | Rotate the Google OAuth secret | New secret in Google Cloud Console, `bash scripts/put-google-oauth.sh dev`, then `STACK=data` apply |
 | Remove old uploads after the Cognito switch | The Phase 4 migration deleted pre-Cognito accounts and their rows; their files stay in the media bucket under `videos/<old-id>/` and `thumbnails/<old-id>/`. Delete them in the S3 console if wanted |
 
@@ -124,7 +120,7 @@ cat /opt/streamly/VERSION                          # which git SHA this image ru
 | Service won't start, log says `streamly-fetch-config: <KEY> missing under ...` | `COGNITO_*` missing (data stack not applied) or the platform's DB settings are missing | Apply `STACK=data`, then the platform |
 | Service restarts, log says `Database not ready` / `P1011` | Migrations or TLS to RDS failed | The full error is in `journalctl -u streamly-api`; P1011 = certificate problem, P1000 = wrong credentials |
 | `streamly-infra` platform apply fails at Preflight | No AMI, or sign-in not configured | Run `streamly-backend` (the release job does the AMI); apply `STACK=data` for `COGNITO_*` |
-| Data stack plan fails: `ParameterNotFound ... GOOGLE_CLIENT_ID` | Google OAuth client not stored yet | `bash scripts/put-google-oauth.sh dev` (step 1.4) |
+| Data stack plan fails: `ParameterNotFound ... GOOGLE_CLIENT_ID` | Google OAuth client not stored yet | `bash scripts/put-google-oauth.sh dev` (step 1.3) |
 | Google page says `redirect_uri_mismatch` | The OAuth client's redirect URI is wrong | It must be exactly `https://streamlyhub.auth.ap-south-1.amazoncognito.com/oauth2/idpresponse` |
 | Google says "Access blocked: app not verified" / user not allowed | Consent screen in *Testing* mode | Add the account as a test user (or publish the app) |
 | Back on the site with "Sign-in failed" | The callback couldn't finish | `journalctl -u streamly-api`: line `Sign-in callback failed: ...` says why |
@@ -165,8 +161,7 @@ client code. The URL stays `https://streamlyhub.click`.
    terraform -chdir=infra/terraform/bootstrap destroy
    ```
 5. Stop Jenkins: `cd infra/jenkins && docker compose down -v`
-6. (Once the MongoDB era is over: delete the Atlas cluster in the Atlas console.)
-   The domain and its hosted zone are not Terraform-managed: delete the hosted zone in Route 53
+6. The domain and its hosted zone are not Terraform-managed: delete the hosted zone in Route 53
    ($0.50/month) if you no longer want the domain; the registration simply expires (auto-renew is off).
 7. Check: AWS Billing -> Bills (current month), and the Resource Groups Tag Editor for
    `Project=streamly` in `ap-south-1` and `us-east-1` (CloudFront).

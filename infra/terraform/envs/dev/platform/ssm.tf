@@ -6,8 +6,6 @@
 #                              below), read at boot; never in Terraform state
 #   COGNITO_*                  written by the data stack, next to the user pool
 #                              (COGNITO_CLIENT_SECRET is a SecureString)
-# (/streamly/dev/app/MONGO and ACCESS_TOKEN_SECRET are no longer used; they are
-# deleted in the clean-up phase.)
 
 locals {
   app_config = {

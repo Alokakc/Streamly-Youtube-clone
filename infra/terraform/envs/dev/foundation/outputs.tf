@@ -42,7 +42,7 @@ output "nat_eip_allocation_id" {
 }
 
 output "nat_public_ip" {
-  description = "Add this IP (alone) to MongoDB Atlas -> Network Access."
+  description = "Fixed outbound IP of the API servers (for third-party allowlists)."
   value       = aws_eip.nat.public_ip
 }
 
