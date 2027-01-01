@@ -11,10 +11,6 @@ const adapter = new PrismaPg({
   idleTimeoutMillis: 300_000,
 });
 
-export const prisma = new PrismaClient({
-  adapter,
-  // Password hashes are never loaded unless a query asks for them explicitly.
-  omit: { user: { password: true } },
-});
+export const prisma = new PrismaClient({ adapter });
 
 export { Prisma };

@@ -1,25 +1,77 @@
 // End-to-end API test against a real PostgreSQL: starts the server (which
 // applies the migrations), then exercises every endpoint the client uses.
+// Sign-in goes through the real OAuth flow against a fake Cognito (a local
+// HTTP server with its own signing key), so no AWS account is needed.
 //
 //   DATABASE_URL=postgresql://... npm test      (the database must be empty or disposable)
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
 
 const PORT = 5099;
 const BASE = `http://127.0.0.1:${PORT}/api`;
+const APP_URL = "http://localhost:5173";
+const CLIENT_ID = "test-client";
+const CLIENT_SECRET = "test-client-secret";
 let server;
+
+// ---- Fake Cognito: JWKS + token endpoint, checking client secret and PKCE ----
+const IDP_PORT = 5098;
+const IDP = `http://127.0.0.1:${IDP_PORT}`;
+const issuedCodes = new Map(); // code -> { claims, nonce, challenge, redirectUri }
+let idp, signingKey;
+
+const startFakeCognito = async () => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  signingKey = privateKey;
+  const jwk = { ...(await exportJWK(publicKey)), kid: "test-key", alg: "RS256", use: "sig" };
+  idp = createServer(async (req, res) => {
+    const reply = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    if (req.method === "GET" && req.url === "/.well-known/jwks.json") return reply(200, { keys: [jwk] });
+    if (req.method === "POST" && req.url === "/oauth2/token") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const form = new URLSearchParams(raw);
+      const basic = `Basic ${Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString("base64")}`;
+      if (req.headers.authorization !== basic) return reply(401, { error: "invalid_client" });
+      const grant = issuedCodes.get(form.get("code"));
+      issuedCodes.delete(form.get("code")); // one-time
+      const pkce = createHash("sha256").update(form.get("code_verifier") || "").digest("base64url");
+      if (!grant || pkce !== grant.challenge || form.get("redirect_uri") !== grant.redirectUri) {
+        return reply(400, { error: "invalid_grant" });
+      }
+      const idToken = await new SignJWT({ ...grant.claims, token_use: "id", nonce: grant.nonce })
+        .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+        .setIssuer(IDP)
+        .setAudience(CLIENT_ID)
+        .setIssuedAt()
+        .setExpirationTime("5m")
+        .sign(signingKey);
+      return reply(200, { id_token: idToken, access_token: "unused", token_type: "Bearer", expires_in: 3600 });
+    }
+    reply(404, {});
+  });
+  await new Promise((resolve) => idp.listen(IDP_PORT, "127.0.0.1", resolve));
+};
 
 before(async () => {
   assert.ok(process.env.DATABASE_URL, "DATABASE_URL must point at a disposable test database");
+  await startFakeCognito();
   server = spawn(process.execPath, ["index.js"], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     env: {
       ...process.env,
       PORT: String(PORT),
       NODE_ENV: "test",
-      ACCESS_TOKEN_SECRET: "test-secret",
+      CLIENT_URL: APP_URL,
+      COGNITO_DOMAIN: IDP,
+      COGNITO_ISSUER: IDP,
+      COGNITO_CLIENT_ID: CLIENT_ID,
+      COGNITO_CLIENT_SECRET: CLIENT_SECRET,
       AWS_REGION: "ap-south-1",
       S3_BUCKET_NAME: "test-bucket",
       AWS_ACCESS_KEY_ID: "test", // only used to sign URLs locally
@@ -37,28 +89,62 @@ before(async () => {
   throw new Error("server did not become healthy");
 });
 
-after(() => server?.kill("SIGTERM"));
+after(() => {
+  server?.kill("SIGTERM");
+  idp?.close();
+});
 
-// A tiny client that keeps its auth cookie, like a browser.
+// A tiny client that keeps its cookies like a browser (and doesn't follow redirects).
 const client = () => {
-  let cookie = "";
-  return async (method, path, body) => {
+  const jar = new Map();
+  const call = async (method, path, body) => {
     const res = await fetch(`${BASE}${path}`, {
       method,
-      headers: { "Content-Type": "application/json", ...(cookie && { Cookie: cookie }) },
+      redirect: "manual",
+      headers: {
+        "Content-Type": "application/json",
+        ...(jar.size && { Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const set = res.headers.get("set-cookie");
-    if (set) cookie = set.split(";")[0];
+    for (const line of res.headers.getSetCookie()) {
+      const [pair, ...attrs] = line.split(";");
+      const [name, ...value] = pair.split("=");
+      const cleared = attrs.some((a) => /expires=thu, 01 jan 1970/i.test(a.trim()));
+      if (cleared) jar.delete(name.trim());
+      else jar.set(name.trim(), value.join("="));
+    }
     const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null };
+    let parsed = null;
+    try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
+    return { status: res.status, body: parsed, headers: res.headers, setCookies: res.headers.getSetCookie() };
   };
+  call.jar = jar;
+  return call;
+};
+
+// The whole browser flow: /login -> (Cognito page, simulated) -> /callback.
+// Returns the callback response; a successful sign-in leaves the "sid" cookie.
+const signIn = async (c, claims, { tamperState = false } = {}) => {
+  const start = await c("GET", "/auth/login");
+  assert.equal(start.status, 302);
+  const to = new URL(start.headers.get("location"));
+  const code = randomUUID();
+  issuedCodes.set(code, {
+    claims: { email_verified: true, ...claims },
+    nonce: to.searchParams.get("nonce"),
+    challenge: to.searchParams.get("code_challenge"),
+    redirectUri: to.searchParams.get("redirect_uri"),
+  });
+  const state = tamperState ? "forged" : to.searchParams.get("state");
+  return c("GET", `/auth/callback?code=${code}&state=${state}`);
 };
 
 const alice = client();
 const bob = client();
 const anon = client();
 const run = Date.now(); // unique names, so the test can run against a used database
+const who = (n) => ({ sub: `sub-${n}-${run}`, email: `${n}${run}@example.com`, name: `${n}${run}` });
 let aliceUser, bobUser, video;
 
 test("health reports the database", async () => {
@@ -67,33 +153,82 @@ test("health reports the database", async () => {
   assert.deepEqual(r.body, { status: "ok", db: true });
 });
 
-test("sign-up validates and enforces unique email and name", async () => {
-  assert.equal((await anon("POST", "/auth/signup", { name: "x" })).status, 400);
-  const ok = await anon("POST", "/auth/signup", { name: `alice${run}`, email: `Alice${run}@Example.com`, password: "secret1" });
-  assert.equal(ok.status, 201);
-  assert.equal(ok.body.email, `alice${run}@example.com`, "email is stored lower-case");
-  assert.equal(ok.body.password, undefined, "password hash is never returned");
-  assert.equal((await anon("POST", "/auth/signup", { name: "other", email: `alice${run}@example.com`, password: "secret1" })).status, 400);
-  const dupName = await anon("POST", "/auth/signup", { name: `alice${run}`, email: `x${run}@example.com`, password: "secret1" });
-  assert.equal(dupName.status, 400);
-  assert.match(dupName.body.message, /username/);
-  assert.equal((await anon("POST", "/auth/signup", { name: `bob${run}`, email: `bob${run}@example.com`, password: "secret2" })).status, 201);
+test("login redirects to Cognito with PKCE, state and nonce", async () => {
+  const r = await anon("GET", "/auth/login");
+  assert.equal(r.status, 302);
+  const to = new URL(r.headers.get("location"));
+  assert.equal(`${to.origin}${to.pathname}`, `${IDP}/oauth2/authorize`);
+  const q = Object.fromEntries(to.searchParams);
+  assert.equal(q.client_id, CLIENT_ID);
+  assert.equal(q.redirect_uri, `${APP_URL}/api/auth/callback`, "from config, not the Host header");
+  assert.equal(q.response_type, "code");
+  assert.equal(q.scope, "openid email profile");
+  assert.equal(q.code_challenge_method, "S256");
+  assert.ok(q.state && q.nonce && q.code_challenge);
+  const cookie = r.setCookies.find((c) => c.startsWith("oauth_login="));
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Path=\/api\/auth\/callback/);
+  assert.equal(new URL((await anon("GET", "/auth/login?screen=signup")).headers.get("location")).pathname, "/signup");
 });
 
-test("sign-in sets the cookie and returns the client's user shape", async () => {
-  assert.equal((await alice("POST", "/auth/signin", { email: `alice${run}@example.com`, password: "wrong!" })).status, 401);
-  const r = await alice("POST", "/auth/signin", { email: `alice${run}@example.com`, password: "secret1" });
-  assert.equal(r.status, 200);
-  assert.equal(r.body.password, undefined);
-  assert.equal(typeof r.body._id, "string");
-  assert.deepEqual(r.body.subscribedUsers, []);
-  assert.equal(r.body.subscribers, 0);
-  aliceUser = r.body;
-  bobUser = (await bob("POST", "/auth/signin", { email: `bob${run}@example.com`, password: "secret2" })).body;
+test("callback rejects forged state, reused codes and unverified emails", async () => {
+  const forged = await signIn(client(), who("mallory"), { tamperState: true });
+  assert.equal(forged.headers.get("location"), `${APP_URL}/signin?error=expired`);
+
+  const noCookie = await anon("GET", "/auth/callback?code=x&state=y");
+  assert.equal(noCookie.headers.get("location"), `${APP_URL}/signin?error=expired`, "no login started in this browser");
+
+  const unverified = await signIn(client(), { ...who("eve"), email_verified: false });
+  assert.equal(unverified.headers.get("location"), `${APP_URL}/signin?error=email_not_verified`);
+
+  const cancelled = await anon("GET", "/auth/callback?error=access_denied");
+  assert.equal(cancelled.headers.get("location"), `${APP_URL}/signin?error=access_denied`);
+});
+
+test("sign-in creates the profile and a session; /me returns the client's user shape", async () => {
+  const r = await signIn(alice, { ...who("alice"), email: `Alice${run}@Example.com` });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), `${APP_URL}/`);
+  const sid = r.setCookies.find((c) => c.startsWith("sid="));
+  assert.match(sid, /HttpOnly/);
+  assert.match(sid, /SameSite=Strict/);
+  assert.ok(!r.setCookies.some((c) => /id_token|access_token/.test(c)), "Cognito tokens never reach the browser");
+
+  const me = await alice("GET", "/auth/me");
+  assert.equal(me.status, 200);
+  assert.equal(me.body.email, `alice${run}@example.com`, "email is stored lower-case");
+  assert.equal(typeof me.body._id, "string");
+  assert.deepEqual(me.body.subscribedUsers, []);
+  assert.equal(me.body.subscribers, 0);
+  assert.equal(me.body.cognitoSub, undefined);
+  aliceUser = me.body;
+
+  await signIn(bob, who("bob"));
+  bobUser = (await bob("GET", "/auth/me")).body;
+  assert.notEqual(bobUser._id, aliceUser._id);
+});
+
+test("same Cognito user, or the same verified email via Google, gets the same profile", async () => {
+  const again = client();
+  await signIn(again, who("alice"));
+  assert.equal((await again("GET", "/auth/me")).body._id, aliceUser._id, "second sign-in");
+
+  const viaGoogle = client();
+  await signIn(viaGoogle, { ...who("alice"), sub: `google-sub-${run}`, name: "Alice G" });
+  assert.equal((await viaGoogle("GET", "/auth/me")).body._id, aliceUser._id, "linked by verified email");
+});
+
+test("a taken channel name gets a number", async () => {
+  const twin = client();
+  await signIn(twin, { sub: `twin-${run}`, email: `twin${run}@example.com`, name: `bob${run}` });
+  assert.match((await twin("GET", "/auth/me")).body.name, new RegExp(`^bob${run}\\d{4}$`));
 });
 
 test("protected routes need a session", async () => {
   assert.equal((await anon("GET", "/videos/sub")).status, 401);
+  assert.equal((await anon("GET", "/auth/me")).status, 401);
+  const fake = await fetch(`${BASE}/auth/me`, { headers: { Cookie: "sid=made-up" } });
+  assert.equal(fake.status, 401);
 });
 
 test("upload: presigned URLs, then save; keys must belong to the uploader", async () => {
@@ -157,7 +292,7 @@ test("subscriptions: idempotent, counted, drive the subscriptions feed", async (
   await alice("PUT", `/users/sub/${bobUser._id}`);
   await alice("PUT", `/users/sub/${bobUser._id}`);
   assert.equal((await anon("GET", `/users/find/${bobUser._id}`)).body.subscribers, 1);
-  const me = (await alice("POST", "/auth/signin", { email: `alice${run}@example.com`, password: "secret1" })).body;
+  const me = (await alice("GET", "/auth/me")).body;
   assert.deepEqual(me.subscribedUsers, [bobUser._id]);
   assert.ok((await alice("GET", "/videos/sub")).body.some((v) => v._id === video._id));
   const pub = (await anon("GET", `/users/find/${bobUser._id}`)).body;
@@ -176,8 +311,7 @@ test("comments: add, list newest first, delete by author or video owner only", a
   assert.deepEqual((await anon("GET", `/comments/${video._id}`)).body.map((c) => c.desc), ["second", "first"]);
 
   const carol = client();
-  await carol("POST", "/auth/signup", { name: `carol${run}`, email: `carol${run}@example.com`, password: "secret3" });
-  await carol("POST", "/auth/signin", { email: `carol${run}@example.com`, password: "secret3" });
+  await signIn(carol, who("carol"));
   assert.equal((await carol("DELETE", `/comments/${c1._id}`)).status, 403);
   assert.equal((await alice("DELETE", `/comments/${c1._id}`)).status, 200, "author");
   assert.equal((await bob("DELETE", `/comments/${c2._id}`)).status, 200, "video owner");
@@ -205,13 +339,29 @@ test("account update and delete are limited to yourself", async () => {
   assert.equal((await alice("PUT", `/users/${aliceUser._id}`, { img: "https://x/y.png" })).body.img, "https://x/y.png");
   assert.equal((await alice("DELETE", `/users/${aliceUser._id}`)).status, 200);
   assert.equal((await anon("GET", `/users/find/${aliceUser._id}`)).status, 404);
+  assert.equal((await alice("GET", "/auth/me")).status, 401, "its sessions went with it");
 });
 
-test("Google sign-in rejects a missing token", async () => {
-  assert.equal((await anon("POST", "/auth/google", {})).status, 401);
+test("an expired session is refused", async () => {
+  const dave = client();
+  await signIn(dave, who("dave"));
+  assert.equal((await dave("GET", "/auth/me")).status, 200);
+  const { prisma } = await import("../db/client.js");
+  const id = createHash("sha256").update(dave.jar.get("sid")).digest("hex");
+  await prisma.session.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  await prisma.$disconnect();
+  assert.equal((await dave("GET", "/auth/me")).status, 401);
 });
 
-test("logout clears the session", async () => {
-  await bob("POST", "/auth/logout");
+test("logout ends the session on the server and returns Cognito's logout URL", async () => {
+  const stolen = bob.jar.get("sid"); // as if someone had copied the cookie
+  const r = await bob("POST", "/auth/logout");
+  assert.equal(r.status, 200);
+  const to = new URL(r.body.logoutUrl);
+  assert.equal(`${to.origin}${to.pathname}`, `${IDP}/logout`);
+  assert.equal(to.searchParams.get("client_id"), CLIENT_ID);
+  assert.equal(to.searchParams.get("logout_uri"), `${APP_URL}/`);
   assert.equal((await bob("GET", "/videos/sub")).status, 401);
+  const replay = await fetch(`${BASE}/auth/me`, { headers: { Cookie: `sid=${stolen}` } });
+  assert.equal(replay.status, 401, "the old cookie is dead, not just deleted from the browser");
 });

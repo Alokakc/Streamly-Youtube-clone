@@ -40,7 +40,8 @@ if [[ -n "$db_secret_arn" ]]; then
 fi
 
 # Fail fast (and visibly in journald) instead of starting a half-configured app.
-for key in DB_HOST DB_NAME DB_USER DB_PASSWORD_B64 ACCESS_TOKEN_SECRET S3_BUCKET_NAME AWS_REGION CLIENT_URL; do
+for key in DB_HOST DB_NAME DB_USER DB_PASSWORD_B64 S3_BUCKET_NAME AWS_REGION CLIENT_URL \
+  COGNITO_DOMAIN COGNITO_USER_POOL_ID COGNITO_CLIENT_ID COGNITO_CLIENT_SECRET; do
   if ! grep -q "^${key}=" "$tmp"; then
     echo "streamly-fetch-config: ${key} missing under ${SSM_CONFIG_PATH}" >&2
     exit 1

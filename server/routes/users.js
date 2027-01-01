@@ -8,29 +8,29 @@ import {
     unsubscribeUser, 
     updateUser 
 } from "../controllers/user.js";
-import { validateToken } from "../middleware/validateJWTtoken.js";
+import { validateSession } from "../middleware/validateSession.js";
 
 const router = express.Router();
 
 // Update user
-router.put("/:id", validateToken, updateUser);
+router.put("/:id", validateSession, updateUser);
 
 // Delete User
-router.delete("/:id", validateToken, deleteUser)
+router.delete("/:id", validateSession, deleteUser)
 
 // Get a user
 router.get("/find/:id", getUser)
 
 // Subscribe a user
-router.put("/sub/:id", validateToken, subscribeUser)
+router.put("/sub/:id", validateSession, subscribeUser)
 
 // Unsubscribe a user
-router.put("/unsub/:id", validateToken, unsubscribeUser)
+router.put("/unsub/:id", validateSession, unsubscribeUser)
 
 // Like a video
-router.put("/like/:videoId", validateToken, like)
+router.put("/like/:videoId", validateSession, like)
 
 // Dislike a video
-router.put("/dislike/:videoId", validateToken, dislike)
+router.put("/dislike/:videoId", validateSession, dislike)
 
 export default router; 

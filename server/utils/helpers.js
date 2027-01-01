@@ -1,23 +1,3 @@
-import jwt from "jsonwebtoken";
-
-const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h, same for every login method
-
-export const cookieOptions = {
-  httpOnly: true,
-  sameSite: "strict",
-  secure: process.env.NODE_ENV === "production",
-};
-
-// Signs a JWT for the user and sets it as the httpOnly access_token cookie.
-export const setAuthCookie = (res, user) => {
-  const accessToken = jwt.sign(
-    { user: { name: user.name, email: user.email, id: user.id } },
-    process.env.ACCESS_TOKEN_SECRET,
-    { expiresIn: TOKEN_TTL_MS / 1000 }
-  );
-  res.cookie("access_token", accessToken, { ...cookieOptions, maxAge: TOKEN_TTL_MS });
-};
-
 // "Music, music ,  Gaming," -> ["music", "gaming"]
 export const normalizeTags = (tags) => {
   const list = Array.isArray(tags) ? tags : String(tags || "").split(",");

@@ -6,8 +6,11 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Home from "./pages/Home";
 import Video from "./pages/Video";
 import SignIn from "./pages/SignIn";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
+import { useEffect } from "react";
 import Search from "./pages/Search";
+import api from "./api";
+import { loginSuccess, logout } from "./redux/userSlice";
 
 const GlobalStyle = createGlobalStyle`
   * {
@@ -53,6 +56,18 @@ const Wrapper = styled.div`
 
 function App() {
   const { currentTheme } = useSelector((state) => state.theme);
+  const dispatch = useDispatch();
+
+  // Sign-in happens on Cognito's pages and ends with a redirect back here, so
+  // ask the server who (if anyone) is signed in on every start.
+  useEffect(() => {
+    api
+      .get("/auth/me")
+      .then((res) => dispatch(loginSuccess(res.data)))
+      .catch((err) => {
+        if (err.response?.status === 401) dispatch(logout());
+      });
+  }, [dispatch]);
 
   return (
     <ThemeProvider theme={currentTheme ? darkTheme : lightTheme}>

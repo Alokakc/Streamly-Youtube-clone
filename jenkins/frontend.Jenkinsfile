@@ -65,18 +65,8 @@ pipeline {
           env.APP_URL = ssmGet('/streamly/dev/deploy/app_url')
           if (!env.WEB_BUCKET) { error('No /streamly/dev/deploy/web_bucket: apply the platform stack first') }
         }
-        dir('client') {
-          // The Firebase web key is public by design (it ends up in the bundle anyway),
-          // but it's kept out of git and read from SSM at build time.
-          // set +x: Jenkins echoes every command; keep the key's value out of the log.
-          sh '''
-            set +x
-            VITE_API_KEY="$(aws ssm get-parameter --name /streamly/dev/web/VITE_API_KEY --query Parameter.Value --output text)"
-            export VITE_API_KEY
-            echo "VITE_API_KEY loaded from SSM (${#VITE_API_KEY} chars)"
-            npm run build
-          '''
-        }
+        // The build needs no secrets: sign-in happens on the server (Cognito).
+        dir('client') { sh 'npm run build' }
       }
     }
 

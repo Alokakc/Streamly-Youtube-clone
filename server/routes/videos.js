@@ -15,14 +15,14 @@ import {
   updateVideo,
   userVideos,
 } from "../controllers/video.js";
-import { validateToken } from "../middleware/validateJWTtoken.js";
+import { validateSession } from "../middleware/validateSession.js";
 
 const router = express.Router();
 
 // Feeds
 router.get("/random", randomVideo);
 router.get("/trend", trendVideo);
-router.get("/sub", validateToken, subVideo);
+router.get("/sub", validateSession, subVideo);
 router.get("/tags", getByTag);
 router.get("/search", search);
 router.get("/user/:userId", userVideos);
@@ -34,11 +34,11 @@ router.get("/thumbnail/:id", getThumbnail);
 router.post("/view/:id", addView);
 
 // Upload: get S3 upload URLs, upload from the browser, then save details
-router.post("/generate-presigned-urls", validateToken, generatePresignedUrls);
-router.post("/save", validateToken, saveVideo);
+router.post("/generate-presigned-urls", validateSession, generatePresignedUrls);
+router.post("/save", validateSession, saveVideo);
 
 // Owner only
-router.put("/:id", validateToken, updateVideo);
-router.delete("/:id", validateToken, deleteVideo);
+router.put("/:id", validateSession, updateVideo);
+router.delete("/:id", validateSession, deleteVideo);
 
 export default router;
