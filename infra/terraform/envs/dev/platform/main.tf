@@ -97,6 +97,7 @@ module "compute" {
   ami_ssm_parameter = local.ami_ssm_parameter
   config_ssm_path   = local.config_ssm_path
   media_bucket_arn  = local.foundation.media_bucket_arn
+  log_group_arns    = [local.foundation.api_log_group_arn, local.foundation.system_log_group_arn]
 
   # Database access: membership of the data stack's db-clients group, and read
   # access to the RDS-managed credentials secret.

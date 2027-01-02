@@ -65,6 +65,24 @@
     group: root
     mode: "0755"
 
+- name: Rotate the API log daily, copying then truncating it (the service keeps its file open)
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/streamly
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      /var/log/streamly/*.log {
+          daily
+          maxsize 50M
+          rotate 3
+          compress
+          delaycompress
+          missingok
+          notifempty
+          copytruncate
+      }
+
 - name: Install the systemd unit
   ansible.builtin.template:
     src: streamly-api.service.j2

@@ -10,10 +10,12 @@ import cors from "cors";
 import { prisma } from "./db/client.js";
 import { migrateDatabase } from "./db/migrate.js";
 import { readFileSync } from "node:fs";
+import { log, requestLogger } from "./utils/log.js";
 
 const app = express();
 
 // Middleware setup
+app.use(requestLogger);
 app.use(
   cors({
     origin: process.env.CLIENT_URL || "http://localhost:5173",
@@ -71,19 +73,19 @@ const port = process.env.PORT || 5001;
 try {
   await migrateDatabase();
   await prisma.$queryRaw`SELECT 1`;
-  console.log("Connected to DB!");
+  log.info("Connected to DB", { version });
 } catch (err) {
-  console.error("Database not ready:", err.message);
+  log.error("Database not ready", { err });
   process.exit(1); // systemd restarts the service and tries again
 }
 
-const server = app.listen(port, () => console.log(`Server running on port ${port}`));
+const server = app.listen(port, () => log.info("Server listening", { port: Number(port) }));
 
 // Graceful shutdown: when the Auto Scaling group replaces this instance,
 // systemd sends SIGTERM. Stop accepting connections, let in-flight requests
 // finish, then close the database connections.
 const shutdown = (signal) => {
-  console.log(`${signal} received, shutting down gracefully`);
+  log.info("Shutting down gracefully", { signal });
   server.close(async () => {
     await prisma.$disconnect();
     process.exit(0);

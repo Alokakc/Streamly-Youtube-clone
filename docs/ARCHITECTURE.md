@@ -167,7 +167,7 @@ login (signing in again creates a fresh profile). Sessions are fixed at 7 days.
 ```mermaid
 flowchart LR
   code[server/ at git SHA] --> pk[Packer<br/>temp EC2 in default VPC]
-  pk -- "runs" --> an[Ansible roles<br/>common, awscli, nodejs,<br/>app, image_cleanup]
+  pk -- "runs" --> an[Ansible roles<br/>common, awscli, nodejs,<br/>app, cloudwatch_agent,<br/>image_cleanup]
   an --> ami[(AMI<br/>streamly-api-SHA-time)]
   ami --> param[/SSM: /streamly/dev/api/ami_id/]
   param --> lt[Launch template<br/>image_id = resolve:ssm:...]
@@ -179,7 +179,9 @@ flowchart LR
 - **Ansible** runs only inside Packer (`infra/ansible/playbooks/api-image.yml`): OS updates,
   unattended security upgrades, SSH hardening, Node.js 22, the app under a locked-down
   `streamly` system user, a sandboxed systemd unit (`ProtectSystem=strict`, `NoNewPrivileges`,
-  ...), then image cleanup (cloud-init state, machine-id, keys, logs).
+  ...), the CloudWatch agent (signature-checked package), then image cleanup (cloud-init
+  state, machine-id, keys, logs, and the SSM agent's saved state, so every server registers
+  with Systems Manager from scratch).
 - **Config is not baked in.** At boot, `ExecStartPre` fetches `/streamly/dev/app/*` from SSM
   (decrypting the SecureStrings) into a root-owned `0640` env file. The same AMI could run in
   any environment.
@@ -192,7 +194,7 @@ flowchart LR
   AMIs (plus the live one) are kept; older AMIs and their snapshots are deleted.
 - **Graceful shutdown:** the API handles `SIGTERM` (closes the HTTP server and the DB
   connection) and the target group's deregistration delay drains in-flight requests.
-- **Scaling:** target tracking at 60% average CPU, 1 to 3 instances. `t3.micro` with
+- **Scaling:** target tracking at 60% average CPU, 2 to 4 instances. `t3.micro` with
   `cpu_credits = standard`, so a busy instance is throttled instead of billed for burst.
 - Instance hardening: IMDSv2 only (hop limit 1), encrypted gp3 root volume, no public IP.
 
@@ -231,10 +233,62 @@ Cache behaviour, per path:
 | `NODE_ENV`, `PORT`, `S3_BUCKET_NAME`, `CLIENT_URL`, ... | SSM String `/streamly/dev/app/*` | Terraform (platform stack) |
 | Golden AMI id | SSM `/streamly/dev/api/ami_id` (`aws:ec2:image` type, validated by AWS) | backend pipeline |
 | Deploy targets (bucket, distribution, ASG, URL) | SSM `/streamly/dev/deploy/*` | Terraform, read by the pipelines |
+| Alert email address | SSM SecureString `/streamly/dev/ops/alert_email` | `scripts/put-alert-email.sh`; read by the foundation stack (SNS subscriptions) |
 | Jenkins admin password, agent SSH key, AWS key | Docker secrets files (git-ignored) | `infra/jenkins/setup.sh` |
 
 Servers get S3 access from their **instance role**, not access keys. The browser gets no
 secrets at all: the frontend build needs none, and sign-in tokens stay on the server.
+
+## 6a. Monitoring and alerts
+
+```mermaid
+flowchart LR
+  app[API servers<br/>JSON log + CloudWatch agent] --> logs[(CloudWatch Logs<br/>/streamly/dev/api, /system)]
+  app --> metrics[(Metrics: ALB, EC2, RDS,<br/>memory/disk, app errors)]
+  logs -- "metric filter level=error" --> metrics
+  r53[Route 53 health check<br/>https://streamlyhub.click/api/health] --> metrics
+  metrics --> alarms{Alarms}
+  budget[AWS Budget $50/month] --> sns
+  alarms --> sns[SNS alerts topic] --> email[(Email)]
+  metrics --> dash[Dashboard streamly-dev]
+```
+
+Built around one question: **would we know, and could we find out why, if it broke at night?**
+
+- **Logs:** the API writes one JSON object per line (`server/utils/log.js`): every request
+  (`method`, `path` without query string, `status`, `ms`) and every error with its stack.
+  systemd appends stdout to `/var/log/streamly/api.log` (rotated daily); the CloudWatch agent
+  ships it, with the boot log and the SSM agent's logs, to log groups created by the foundation
+  stack, so they survive server replacement and platform teardown (14 days).
+- **Alerts:** all alarms notify the SNS topic `streamly-dev-alerts` (email), on ALARM and on
+  OK. They live in the stack of what they watch, so a platform teardown deletes its alarms
+  instead of reporting the site as down.
+
+| Alarm | Stack | Fires when | First thing to check |
+|---|---|---|---|
+| `healthy-hosts-low` | platform | fewer than 2 servers pass the health check for 3 min | Target group health, API log, `<instance>/cloud-init` |
+| `api-5xx` | platform | more than 5 API 5xx in 5 min | API log, `level = "error"` |
+| `alb-5xx` | platform | more than 5 load-balancer 502/503/504 in 5 min | Healthy hosts; servers overloaded or restarting |
+| `latency-p95` | platform | p95 response time over 1 s for 10 min | Logs Insights: slowest paths; database CPU |
+| `cpu-overloaded` | platform | average CPU over 85 % for 15 min despite scaling | Max size reached? Traffic spike? |
+| `memory-high`, `disk-high` | platform | memory over 90 %, root disk over 85 % | A leak (memory) or logs filling the disk |
+| `app-errors` | platform | 3+ error lines in 5 min | The error lines themselves (dashboard table) |
+| `site-down` (us-east-1) | platform | the public health check fails for 2 min | Everything above; DNS and CloudFront |
+| `streamly-dev-cpu-high`, `-storage-low`, `-connections-high` | data | DB CPU over 80 % (15 min), under 2 GiB free, over 60 connections | Slow queries, connection leaks |
+| `db-auto-stop-errors` | data | the auto-stop Lambda failed | Its log group; the DB may be running and billing |
+
+- **Why the uptime check is in us-east-1:** Route 53 is a global service and publishes its
+  health-check metrics only there, and an alarm can only notify a topic in its own region. So
+  the foundation stack keeps a second alert topic in us-east-1.
+- **No false alarms on apply:** the Auto Scaling group makes Terraform wait until the
+  servers pass the load balancer's health check (`wait_for_elb_capacity`). The "site down"
+  alarms are created after that, and after CloudFront and DNS. A side effect: an apply
+  whose servers never become healthy **fails**, which works as a smoke test.
+- **Cost alert:** an AWS Budget of $50/month on real usage (credits excluded), emailing at
+  50/80/100 % actual and 100 % forecast.
+- **Dashboard** `streamly-dev`: alarm states, traffic and errors, p50/p95/p99 latency,
+  healthy servers, CPU/memory/disk, database, app errors, and a table of the latest errors
+  and slow requests (Logs Insights).
 
 ## 7. CI/CD and least-privilege identities
 
@@ -312,11 +366,13 @@ a budget demo**, each with what production would do:
 | Log groups without KMS keys, retention under 1 year (CKV_AWS_158, 338) | KMS keys cost $1/month each; 7-14 days is enough for debugging | KMS keys, retention per the compliance policy |
 | Lambda without DLQ, VPC, X-Ray, code signing, env-var KMS, reserved concurrency (CKV_AWS_116, 117, 50, 272, 173, 115) | A single tiny function that only calls AWS APIs; failures are visible in its log | As required for business-critical functions |
 | `db-clients` SG "not attached" (CKV2_AWS_5) | False positive: the platform stack attaches it to the servers | - |
+| Alert topics not encrypted (CKV_AWS_26) | CloudWatch alarms can't publish to a topic encrypted with the AWS-managed SNS key; a CMK costs $1/month, and alerts carry no secrets | SNS encrypted with a CMK whose key policy allows CloudWatch |
 | SecureString with the AWS-managed key instead of a CMK (CKV_AWS_337) | A customer-managed KMS key costs $1/month; the default `aws/ssm` key still encrypts it | A CMK with a key policy limited to the API role |
 
 ## 10. Cost
 
-Free tier / credits account. Running the platform stack costs roughly **$2.5-3 per day**:
+Free tier / credits account. Running the platform stack costs roughly **$3.5-4 per day**
+(measured: $4.26 for a full day in Cost Explorer, before credits):
 
 | Item | ~per day |
 |---|---|
@@ -326,6 +382,7 @@ Free tier / credits account. Running the platform stack costs roughly **$2.5-3 p
 | EC2 t3.micro (free tier eligible) | $0.30 |
 | RDS db.t4g.micro (only while the platform is up) | ~$0.45 |
 | CloudFront, S3, SSM, data | cents |
+| Monitoring: ~14 alarms, uptime check, logs, agent metrics | ~$0.05-0.10 |
 
 `foundation` costs cents per day (the idle Elastic IP ~$0.12, the hosted zone $0.50/month,
 storage). `data`, stopped, costs ~$2.5/month for storage plus $0.40/month for the secret. The domain is ~$3/year. ACM certificates are free. Tearing everything down is part

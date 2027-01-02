@@ -17,6 +17,12 @@ EnvironmentFile=-{{ app_config_dir }}/app.env
 Environment=DB_SSL_CA={{ app_rds_ca_bundle_path }}
 ExecStart=/usr/bin/node index.js
 
+# Logs (JSON lines) go to a file that the CloudWatch agent ships to CloudWatch
+# Logs. systemd opens the file itself, so the sandbox below still applies.
+LogsDirectory=streamly
+StandardOutput=append:/var/log/streamly/api.log
+StandardError=inherit
+
 Restart=always
 RestartSec=5
 # Matches the app's graceful shutdown and the ALB deregistration delay.

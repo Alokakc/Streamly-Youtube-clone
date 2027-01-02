@@ -70,6 +70,7 @@ flowchart LR
 - ✅ Light / dark mode
 - ✅ Works on phones, tablets, laptops and big monitors: bottom tab bar + slide-in menu on phones, icon rail on tablets, full sidebar on desktop
 - ✅ Sessions last 7 days; logging out ends them on the server immediately
+- ✅ Monitored: JSON logs in CloudWatch, alarms + public uptime check emailing on failure, a dashboard, and a monthly cost alert
 
 ---
 

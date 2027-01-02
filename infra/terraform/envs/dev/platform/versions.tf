@@ -28,3 +28,14 @@ provider "aws" {
     tags = local.tags
   }
 }
+
+# Route 53 health checks publish their metrics only in us-east-1, so the uptime
+# alarm is created there.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+
+  default_tags {
+    tags = local.tags
+  }
+}

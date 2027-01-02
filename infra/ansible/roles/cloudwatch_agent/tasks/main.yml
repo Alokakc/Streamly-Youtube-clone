@@ -1,0 +1,57 @@
+---
+# Amazon CloudWatch agent: ships log files to CloudWatch Logs and adds memory
+# and disk metrics. Credentials come from the instance role at run time.
+
+- name: Download the agent package and its signature
+  ansible.builtin.get_url:
+    url: "{{ cloudwatch_agent_base_url }}/{{ item.src }}"
+    dest: "/tmp/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: "ubuntu/{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}/latest/amazon-cloudwatch-agent.deb", dest: cwagent.deb }
+    - { src: "ubuntu/{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}/latest/amazon-cloudwatch-agent.deb.sig", dest: cwagent.deb.sig }
+    - { src: assets/amazon-cloudwatch-agent.gpg, dest: cwagent.gpg }
+
+# The package is installed as root, so check it really comes from AWS: its
+# signature must verify against AWS's published key.
+- name: Verify the package signature
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export GNUPGHOME="$(mktemp -d)"
+    gpg --batch --import /tmp/cwagent.gpg
+    gpg --batch --verify /tmp/cwagent.deb.sig /tmp/cwagent.deb
+    rm -rf "$GNUPGHOME"
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Install the agent
+  ansible.builtin.apt:
+    deb: /tmp/cwagent.deb
+
+- name: Write the agent configuration
+  ansible.builtin.template:
+    src: amazon-cloudwatch-agent.json.j2
+    dest: "{{ cloudwatch_agent_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+# Translates the JSON config into the agent's own format. Not started here: the
+# build instance has no role to send anything. It starts on every real server.
+- name: Load the configuration (without starting the agent)
+  ansible.builtin.command: >-
+    /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl
+    -a fetch-config -m ec2 -c file:{{ cloudwatch_agent_config }}
+  changed_when: true
+
+- name: Start the agent at boot
+  ansible.builtin.systemd:
+    name: amazon-cloudwatch-agent
+    enabled: true
+
+- name: Remove the downloaded files
+  ansible.builtin.file:
+    path: "/tmp/{{ item }}"
+    state: absent
+  loop: [cwagent.deb, cwagent.deb.sig, cwagent.gpg]

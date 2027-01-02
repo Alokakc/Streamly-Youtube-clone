@@ -19,3 +19,8 @@ output "alb_zone_id" {
   description = "Route 53 zone id of the ALB, for alias records."
   value       = aws_lb.this.zone_id
 }
+
+output "target_group_arn_suffix" {
+  description = "For CloudWatch metrics of the target group (TargetGroup dimension)."
+  value       = aws_lb_target_group.api.arn_suffix
+}
