@@ -147,7 +147,21 @@ pipeline {
           if (!env.ASG_NAME) {
             echo 'Platform stack is not running: image published, nothing to roll out.'
           } else {
-            sh 'bash jenkins/scripts/rollout.sh "$ASG_NAME"'
+            try {
+              sh 'bash jenkins/scripts/rollout.sh "$ASG_NAME"'
+            } catch (err) {
+              // The refresh failed and was cancelled, so the old servers still run
+              // the previous image. Point SSM back at it too, or any new server
+              // (scale-out, replacement) would start from the broken image (INC-019).
+              if (env.PREVIOUS_AMI && env.PREVIOUS_AMI != env.AMI_ID) {
+                sh '''
+                  aws ssm put-parameter --name "$AMI_PARAM" --value "$PREVIOUS_AMI" \
+                    --type String --data-type aws:ec2:image --overwrite --query Version --output text
+                '''
+                echo "Rollout failed: SSM ${env.AMI_PARAM} restored to ${env.PREVIOUS_AMI}"
+              }
+              throw err
+            }
           }
         }
       }

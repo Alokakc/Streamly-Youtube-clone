@@ -32,6 +32,17 @@ refresh_id="$(aws autoscaling start-instance-refresh \
   --query InstanceRefreshId --output text)"
 
 echo "Instance refresh ${refresh_id} started on ${asg}"
+started_at="$(date -u +%Y-%m-%dT%H:%M:%S)" # no "Z": compared as text with "...T10:44:00.373+00:00"
+
+# Servers from a broken image never pass the health check: Auto Scaling keeps
+# terminating and relaunching them until the deadline (INC-019). Give up after
+# this many health-check terminations instead of waiting 40 minutes.
+max_unhealthy=3
+unhealthy_since_start() {
+  aws autoscaling describe-scaling-activities --auto-scaling-group-name "$asg" --max-items 50 \
+    --query "length(Activities[?StartTime>=\`${started_at}\` && contains(Cause, 'health check failure')])" \
+    --output text
+}
 
 deadline=$((SECONDS + 40 * 60))
 while (( SECONDS < deadline )); do
@@ -49,6 +60,12 @@ while (( SECONDS < deadline )); do
       ;;
     *) ;; # Pending, InProgress, Baking, RollbackInProgress: keep waiting
   esac
+  unhealthy="$(unhealthy_since_start)"
+  if (( ${unhealthy:-0} >= max_unhealthy )); then
+    echo "Rollout failed fast: ${unhealthy} new servers failed the health check (the new image doesn't start?)"
+    cancel
+    exit 1
+  fi
   sleep 20
 done
 

@@ -19,6 +19,9 @@ ExecStart=/usr/bin/node index.js
 
 # Logs (JSON lines) go to a file that the CloudWatch agent ships to CloudWatch
 # Logs. systemd opens the file itself, so the sandbox below still applies.
+# /var/log/streamly is created by Ansible: systemd opens this file before it
+# would create LogsDirectory= (INC-019). LogsDirectory= still makes the folder
+# writable inside the ProtectSystem=strict sandbox.
 LogsDirectory=streamly
 StandardOutput=append:/var/log/streamly/api.log
 StandardError=inherit

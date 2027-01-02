@@ -37,6 +37,7 @@ Times are UTC (Jenkins and AWS log in UTC; India is UTC+5:30).
 | [INC-016](#inc-016-plans-always-showed-the-lambda-as-changed) | 2026-12-31 | 3 | Plans always showed the Lambda as changed | Zip file modes differ between Windows and Linux | `output_file_mode = "0644"` |
 | [INC-017](#inc-017-api-down-502-migrations-rejected-the-database-certificate) | 2026-12-31 | **1** | API down (502): migrations rejected the database certificate | Prisma's migration engine reads only the 1st of 114 CAs | Hand it only the server's own CA |
 | [INC-018](#inc-018-rolling-deploy-rejected-by-aws) | 2026-12-31 | 2 | Rolling deploy rejected by AWS | AutoRollback unsupported with SSM-parameter AMIs | Removed; cancel on failure |
+| [INC-019](#inc-019-new-image-never-started-rollout-looped-for-40-minutes) | 2027-01-02 | 2 | New image never started; rollout looped for 40 minutes | systemd opens `StandardOutput=append:` before creating `LogsDirectory=` | Folder created in the image; fail fast; SSM restored on failure |
 
 Open problems are listed [at the end](#open-problems).
 
@@ -247,12 +248,60 @@ The pipeline's rollout failed (INC-018), but the Auto Scaling group (`health_che
 - **Verified:** `bash -n` and shellcheck passed. A live zero-downtime rollout test is still pending (open problems).
 - **Lesson:** code paths that only run in certain states (here, "platform up during a release") need their own test before they're needed.
 
+## INC-019: New image never started; rollout looped for 40 minutes
+- **Where:** `streamly-release` #? → `streamly-backend`, rollout stage; the first image with Phase 6 monitoring (AMI `ami-0dbc68f3014321988`). **Impact:** SEV-2; **users were not affected**: the two old servers (`8a421b7`) served every request, as designed (`MinHealthyPercentage = 100`).
+- **Trigger:** Phase 6 changed the service unit to write its log to a file: `LogsDirectory=streamly` + `StandardOutput=append:/var/log/streamly/api.log`.
+- **Symptom (noticed by the operator in the EC2 console):** new servers started, passed the EC2 status checks (3/3), were terminated about 2 minutes later, and new ones took their place, again and again. The pipeline log said only "waiting for instances to warm up".
+
+### Timeline (UTC)
+| Time | Event |
+|---|---|
+| 10:29:48 | Instance refresh starts; 2 new servers launch from the new image |
+| 10:33:54 | First new server terminated: "ELB system health check failure"; a replacement launches |
+| 10:33-10:44 | Same every ~2 minutes: 6 health-check terminations by 10:44 |
+| 10:42 | Cause reproduced locally; fix tested |
+| ~11:10 | `rollout.sh` would only have given up here (40-minute deadline) |
+
+### Debugging
+| # | Check | Result | Conclusion |
+|---|---|---|---|
+| 1 | `curl https://streamlyhub.click/api/health` | 200, `version 8a421b7` (old) | Users fine; only the new servers are broken |
+| 2 | Instance refresh status + scaling activities | "warming up"; terminations caused by "ELB system health check failure" | New servers never become healthy |
+| 3 | CloudWatch Logs (new in Phase 6) | No streams at all | The release applies the platform (log permissions) **after** the image, so the new agent couldn't write yet. Dead end for now |
+| 4 | `aws ec2 get-console-output` on a new server | `Failed to start streamly-api.service`; `Job … failed because the control process exited with error code` | The app never ran. "Control process" = `ExecStartPre`, which runs before the app |
+| 5 | What changed in the unit? | Only the log file settings | Hypothesis: the log file can't be opened |
+| 6 | **Local reproduction:** Ubuntu 24.04 container with systemd 255.4 (same as the servers), same unit settings | `Failed to set up standard output: No such file or directory`, `status=209/STDOUT`, same "control process" message | **Confirmed:** systemd opens the `append:` file before it creates the `LogsDirectory=` folder |
+| 7 | Same container, folder created first (`install -d -o streamly /var/log/streamly`) | Starts; restarts work; the file fills | Fix works |
+| 8 | SSM parameter history | `/streamly/dev/api/ami_id` already pointed at the broken image (published before the rollout) | A second problem: any new server (scale-out, replacement) would start broken, even after the refresh is cancelled |
+
+### Root cause
+The service unit asked systemd to append stdout to `/var/log/streamly/api.log` and to create `/var/log/streamly` (`LogsDirectory=`). systemd sets up standard output **before** it creates that folder. On a fresh server the folder doesn't exist, so every start of `streamly-api` failed at `ExecStartPre` with 209/STDOUT. The instances were otherwise healthy (EC2 status checks 3/3), but nothing listened on port 5001, so the load balancer's health check failed and Auto Scaling replaced them, forever.
+
+Two gaps made it worse:
+- `rollout.sh` only stopped after its **40-minute** deadline, relaunching broken servers the whole time.
+- The pipeline publishes the new AMI **before** the rollout and didn't restore the old one when the rollout failed.
+
+### Fix (branch `fix/api-log-directory`)
+- Ansible creates `/var/log/streamly` (owner `streamly`) in the image. `LogsDirectory=` stays, because it makes the folder writable inside the `ProtectSystem=strict` sandbox.
+- `rollout.sh` **fails fast**: after 3 health-check terminations during the refresh it cancels and exits (about 6 minutes instead of 40).
+- `backend.Jenkinsfile`: if the rollout fails, SSM `/streamly/dev/api/ami_id` is **set back to the previous AMI** automatically.
+
+### Verification
+- The reproduction and the fix ran in the same systemd version as the servers (steps 6-7).
+- The fail-fast query was tested against this refresh's real activity: 6 terminations since it started, 3 since 10:39, 1 since 10:44 (the same-second edge case was found and fixed). shellcheck and ansible-lint (production profile) pass.
+- Live: pending the fixed release (to be recorded here).
+
+### Lessons
+- **Test the image's boot, not just its build.** Packer, Ansible and all linters passed; only starting the service on a fresh server showed the bug. This is worth adding to the pipeline: boot the new AMI once before rolling it out.
+- **Publish only what works:** the AMI pointer should change only after the new image is proven healthy, or be rolled back automatically (now the case).
+- **Fail fast:** a rollout that can't succeed should stop within minutes, not after 40.
+- The safety net worked as designed: the old servers were never removed, so users saw nothing.
+
 ---
 
 ## Open problems
 | Problem | Effect | Next step |
 |---|---|---|
-| Session Manager / SSM Run Command returns `AccessDenied`, though the instances show **Online** in SSM | Can't open a shell or read `journalctl` on the servers, which slowed INC-017 | Investigate the agent's registration and the instance role (backlog) |
-| No smoke test after the platform apply (`streamly-infra`, also inside `streamly-release`) | A broken deploy is reported green (INC-017) | Run `smoke-test.sh` after the apply (backlog) |
-| `rollout.sh` without AutoRollback is untested live | The next release to a running platform is its first real run | Rolling-update test ("Test 2") |
+| SSM **Run Command** returns `AccessDenied` on the servers (2027-01-02: **Session Manager works**, tested by the operator on the same server) | Can't run one-off commands remotely; a shell still works | CloudTrail shows no IAM denial. Phase 6 ships the SSM agent's logs to CloudWatch (`/streamly/dev/system`) to find the cause |
+| The new image isn't booted before the rollout (INC-019) | A broken image is found only by the rolling deploy (the old servers stay, so users are safe) | Pipeline step: launch the new AMI once and check the service starts |
 | Packer warning: `ec2:DescribeInstanceTypeOfferings` not allowed for `streamly-ci-backend` | Cosmetic; Packer picks a subnet itself | Optionally grant the read-only action |
