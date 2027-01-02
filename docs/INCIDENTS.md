@@ -292,7 +292,7 @@ Two gaps made it worse:
 ### Verification
 - The reproduction and the fix ran in the same systemd version as the servers (steps 6-7).
 - The fail-fast query was tested against this refresh's real activity: 6 terminations since it started, 3 since 10:39, 1 since 10:44 (the same-second edge case was found and fixed). shellcheck and ansible-lint (production profile) pass.
-- Live: pending the fixed release (to be recorded here).
+- **Live (2027-01-02, `streamly-backend` after INC-021's fix, image `ami-05af1035ee8a6ef61`, `a9ee1a4`):** the instance refresh ran 11:46:00-11:51:07 and succeeded; both new servers started on the first try. A monitor calling `/api/health` every second recorded **877 requests, 877 × HTTP 200, 0 failures**, the version switching from `8a421b7` to `a9ee1a4`. The API log (`/streamly/dev/api`) shows `Connected to DB` and `Server listening` as JSON lines.
 
 ### Lessons
 - **Test the image's boot, not just its build.** Packer, Ansible and all linters passed; only starting the service on a fresh server showed the bug. This is worth adding to the pipeline: boot the new AMI once before rolling it out.
@@ -325,7 +325,7 @@ This also means the fail-fast cancel added for INC-019 would have caused the sam
 
 ### Verification
 - Recovery observed live: new servers from the good AMI, health 200 at 10:54:45.
-- The policy takes effect at the next platform apply; to be confirmed with the fixed release (recorded here).
+- The platform apply at ~11:05 set the group's termination policy to `NewestInstance` (checked with `describe-auto-scaling-groups`). The next rollout (see INC-019) completed with 0 failed requests.
 
 ### Lessons
 - **An undo can be riskier than the failure.** The broken rollout was harmless (old servers serving); the clean-up caused the outage. Before an action on a live system, ask: *which servers will AWS pick?*
@@ -339,7 +339,7 @@ This also means the fail-fast cancel added for INC-019 would have caused the sam
 - **Root cause:** the fail-fast check added for INC-019 calls `DescribeScalingActivities`. It was tested on the laptop **with admin credentials**; the pipeline's least-privilege role doesn't include that action. With `set -e`, the failed call ended the script.
 - **What worked:** the automatic rollback (also new in INC-019) ran for the first time and pointed SSM back at the good image within 2 seconds. The refresh that had already started kept going, harmlessly replacing good servers with the same good image.
 - **Fix (branch `fix/ci-role-scaling-activities`):** the action is added to the `RollingDeploy` statement of `streamly-ci-backend` (`infra/terraform/ci`, applied by an admin; plan: 1 in-place change). The check now can't abort a rollout: a failed lookup prints a warning and counts 0 (tested with a stub `aws` that returns AccessDenied).
-- **Verified:** pending the next backend run (to be recorded here).
+- **Verified:** the permission is in the live role (`iam get-role-policy`), and the next `streamly-backend` run completed its rollout with 0 failed requests (INC-019, verification).
 - **Lesson:** test scripts with the identity that will run them (assume the CI role locally), not with an admin session that can do everything.
 
 ---
@@ -347,6 +347,6 @@ This also means the fail-fast cancel added for INC-019 would have caused the sam
 ## Open problems
 | Problem | Effect | Next step |
 |---|---|---|
-| SSM **Run Command** returns `AccessDenied` on the servers (2027-01-02: **Session Manager works**, tested by the operator on the same server) | Can't run one-off commands remotely; a shell still works | CloudTrail shows no IAM denial. Phase 6 ships the SSM agent's logs to CloudWatch (`/streamly/dev/system`) to find the cause |
+| SSM **Run Command** returns `AccessDenied` on the servers; **Session Manager works** (same server, same account) | Can't run one-off commands remotely; a shell works | Known so far: no IAM denial in CloudTrail; a freshly built server with a clean agent state fails the same way (so it isn't stale state baked into the image); the agent's log (`/streamly/dev/system`, `<instance>/ssm-agent`) shows it connected over the `ssmmessages` control channel and **never received the command**, so it's rejected before delivery. Next: agent debug logging, or an AWS support case |
 | The new image isn't booted before the rollout (INC-019) | A broken image is found only by the rolling deploy (the old servers stay, so users are safe) | Pipeline step: launch the new AMI once and check the service starts |
 | Packer warning: `ec2:DescribeInstanceTypeOfferings` not allowed for `streamly-ci-backend` | Cosmetic; Packer picks a subnet itself | Optionally grant the read-only action |
