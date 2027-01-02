@@ -19,6 +19,10 @@
   loop:
     - { path: "{{ app_dir }}", owner: "{{ app_user }}", mode: "0755" }
     - { path: "{{ app_config_dir }}", owner: root, mode: "0750" }
+    # Must exist in the image: systemd opens StandardOutput=append:... BEFORE it
+    # creates LogsDirectory=, so without it the first start fails with
+    # 209/STDOUT "Failed to set up standard output" (INC-019).
+    - { path: /var/log/streamly, owner: "{{ app_user }}", mode: "0755" }
 
 - name: Unpack the API source (git archive of server/, so no .env or node_modules)
   ansible.builtin.unarchive:

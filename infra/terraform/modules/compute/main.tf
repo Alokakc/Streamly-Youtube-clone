@@ -264,6 +264,12 @@ resource "aws_autoscaling_group" "app" {
   health_check_type         = "ELB"
   health_check_grace_period = 180
 
+  # When there are more servers than wanted (after a scale-out, or a cancelled
+  # instance refresh), remove the NEWEST first: they are the unproven ones. With
+  # the default policy, cancelling a refresh of a broken image removed the two
+  # healthy old servers and kept the broken new ones (INC-020).
+  termination_policies = ["NewestInstance"]
+
   launch_template {
     id      = aws_launch_template.app.id
     version = aws_launch_template.app.latest_version
