@@ -31,3 +31,15 @@ variable "domain_name" {
   type        = string
   default     = "streamlyhub.click"
 }
+
+variable "monthly_budget_usd" {
+  description = "Monthly cost alert (USD, before credits): emails at 50/80/100% and when the forecast passes 100%."
+  type        = number
+  default     = 50
+}
+
+variable "log_retention_days" {
+  description = "How long CloudWatch keeps the servers' logs."
+  type        = number
+  default     = 14
+}

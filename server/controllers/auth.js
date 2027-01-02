@@ -1,5 +1,6 @@
 import asyncHandler from "express-async-handler";
 import { prisma } from "../db/client.js";
+import { log } from "../utils/log.js";
 import { toUser, userInclude } from "../db/serialize.js";
 import { authorizeRequest, cognitoConfig, exchangeCode, logoutUrl } from "../auth/cognito.js";
 import {
@@ -74,7 +75,7 @@ export const callback = async (req, res) => {
     res.cookie(SESSION_COOKIE, token, { ...sessionCookieOptions, maxAge: SESSION_TTL_MS });
     res.redirect(302, `${appUrl}/`);
   } catch (err) {
-    console.error("Sign-in callback failed:", err.message);
+    log.error("Sign-in callback failed", { err });
     fail("signin_failed");
   }
 };

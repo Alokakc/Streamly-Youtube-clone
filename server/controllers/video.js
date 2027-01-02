@@ -7,6 +7,7 @@ import {
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
 import { prisma } from "../db/client.js";
+import { log } from "../utils/log.js";
 import { toVideo, videoInclude } from "../db/serialize.js";
 import { s3, s3BucketName } from "../utils/s3.js";
 import { normalizeTags, sanitizeFileName } from "../utils/helpers.js";
@@ -216,7 +217,7 @@ export const deleteVideo = asyncHandler(async (req, res) => {
     );
   } catch (err) {
     // The video is still removed from the site; the files can be cleaned up later.
-    console.error("S3 delete error:", err.message);
+    log.error("S3 delete failed", { err, videoId: req.params.id });
   }
 
   // Its comments and reactions go with it (ON DELETE CASCADE).

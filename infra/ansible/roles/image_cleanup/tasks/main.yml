@@ -12,6 +12,19 @@
     rm -rf /tmp/* /var/tmp/*
   changed_when: true
 
+# The build instance's SSM agent started without an identity and saved state
+# (keys, registration, instance folders). Baked into the image, every server
+# would start with that stale state; each must register from scratch.
+- name: Stop the SSM agent before clearing its state
+  ansible.builtin.command: snap stop amazon-ssm-agent
+  changed_when: true
+
+- name: Clear the SSM agent's saved state and logs, and the CloudWatch agent's logs
+  ansible.builtin.shell: |
+    rm -rf /var/lib/amazon/ssm/* /var/log/amazon/ssm/*
+    rm -rf /opt/aws/amazon-cloudwatch-agent/logs/*
+  changed_when: true
+
 - name: Reset cloud-init so it runs again (user data, host keys) on every new instance
   ansible.builtin.command: cloud-init clean --logs --machine-id
   changed_when: true

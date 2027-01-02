@@ -90,3 +90,30 @@ output "private_route_table_ids" {
 output "database_subnet_ids" {
   value = module.network.database_subnet_ids
 }
+
+output "alerts_topic_arn" {
+  description = "SNS topic (email) for alarms in this region."
+  value       = aws_sns_topic.alerts.arn
+}
+
+output "alerts_topic_arn_us_east_1" {
+  description = "SNS topic (email) for alarms on global services (Route 53 health checks)."
+  value       = aws_sns_topic.alerts_us_east_1.arn
+}
+
+output "api_log_group_name" {
+  value = aws_cloudwatch_log_group.api.name
+}
+
+output "api_log_group_arn" {
+  value = aws_cloudwatch_log_group.api.arn
+}
+
+output "system_log_group_arn" {
+  value = aws_cloudwatch_log_group.system.arn
+}
+
+output "alert_email_configured" {
+  description = "false until scripts/put-alert-email.sh has been run (then apply again)."
+  value       = local.has_alert_email
+}

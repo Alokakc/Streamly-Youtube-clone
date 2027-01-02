@@ -58,6 +58,8 @@ const startFakeCognito = async () => {
   await new Promise((resolve) => idp.listen(IDP_PORT, "127.0.0.1", resolve));
 };
 
+const serverLog = [];
+
 before(async () => {
   assert.ok(process.env.DATABASE_URL, "DATABASE_URL must point at a disposable test database");
   await startFakeCognito();
@@ -78,7 +80,14 @@ before(async () => {
       AWS_SECRET_ACCESS_KEY: "test",
       AWS_ENDPOINT_URL_S3: "http://127.0.0.1:9", // S3 calls (video delete) never leave the machine
     },
-    stdio: ["ignore", "inherit", "inherit"],
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  // Keep the server's log lines (JSON, one per line) for the logging test.
+  let partial = "";
+  server.stdout.setEncoding("utf8").on("data", (chunk) => {
+    const lines = (partial + chunk).split("\n");
+    partial = lines.pop();
+    serverLog.push(...lines.filter(Boolean));
   });
   for (let i = 0; i < 60; i++) {
     try {
@@ -146,6 +155,19 @@ const anon = client();
 const run = Date.now(); // unique names, so the test can run against a used database
 const who = (n) => ({ sub: `sub-${n}-${run}`, email: `${n}${run}@example.com`, name: `${n}${run}` });
 let aliceUser, bobUser, video;
+
+test("the server logs one JSON line per request, without query strings", async () => {
+  await anon("GET", "/videos/find/does-not-exist?secret=abc");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const entries = serverLog.map((line) => JSON.parse(line)); // every line must be JSON
+  const hit = entries.find((e) => e.msg === "request" && e.path === "/api/videos/find/does-not-exist");
+  assert.ok(hit, "request was logged");
+  assert.equal(hit.method, "GET");
+  assert.ok(hit.status >= 400 && hit.level === "warn", "client errors are warnings");
+  assert.equal(typeof hit.ms, "number");
+  assert.ok(!serverLog.some((line) => line.includes("secret=abc")), "query strings are never logged");
+  assert.ok(!entries.some((e) => e.path === "/api/health" && e.status === 200), "healthy checks are not logged");
+});
 
 test("health reports the database and the running version", async () => {
   const r = await anon("GET", "/health");

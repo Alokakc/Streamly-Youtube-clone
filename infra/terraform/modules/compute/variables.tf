@@ -99,3 +99,15 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "log_group_arns" {
+  description = "CloudWatch log groups the instances' CloudWatch agent may write to."
+  type        = list(string)
+  default     = []
+}
+
+variable "agent_metrics_namespace" {
+  description = "Namespace of the CloudWatch agent's metrics (memory, disk); must match the Ansible role."
+  type        = string
+  default     = "Streamly/Agent"
+}

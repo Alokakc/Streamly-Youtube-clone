@@ -1,5 +1,6 @@
 import { constants } from "../constants.js";
 import { Prisma } from "../db/client.js";
+import { log } from "../utils/log.js";
 
 const TITLES = {
   [constants.VALIDATION_ERROR]: "Validation Failed",
@@ -33,7 +34,7 @@ const errorHandler = (err, req, res, next) => {
   }
 
   if (statusCode === constants.SERVER_ERROR) {
-    console.error(err);
+    log.error("Unhandled error", { err, method: req.method, path: req.originalUrl.split("?")[0] });
     // Don't leak internals of unexpected failures to clients in production.
     if (process.env.NODE_ENV === "production") message = "Something went wrong";
   }

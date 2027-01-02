@@ -112,6 +112,32 @@ data "aws_iam_policy_document" "app" {
     ]
   }
 
+  # CloudWatch agent: write to our log groups (streams are named after the
+  # instance), and publish memory/disk metrics in its own namespace only.
+  statement {
+    sid       = "ShipLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+    resources = flatten([for arn in var.log_group_arns : [arn, "${arn}:log-stream:*"]])
+  }
+
+  statement {
+    sid       = "AgentMetrics"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"] # PutMetricData has no resource ARNs; limited by namespace below
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = [var.agent_metrics_namespace]
+    }
+  }
+
+  # The agent reads the instance's tags to add the AutoScalingGroupName dimension.
+  statement {
+    sid       = "AgentTags"
+    actions   = ["ec2:DescribeTags"]
+    resources = ["*"] # Describe* calls don't support resource-level permissions
+  }
+
   # SecureString parameters use the AWS-managed key; decrypt only via SSM.
   statement {
     sid       = "DecryptConfigViaSsm"
@@ -255,6 +281,10 @@ resource "aws_autoscaling_group" "app" {
   }
 
   wait_for_capacity_timeout = "15m"
+  # ...and until that many pass the load balancer's health check. An apply that
+  # creates servers which never become healthy fails, instead of "succeeding"
+  # with a broken site (it doubles as a smoke test).
+  wait_for_elb_capacity = var.min_size
 
   dynamic "tag" {
     for_each = merge(var.tags, { Name = "${var.name}-api" })

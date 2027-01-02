@@ -24,3 +24,8 @@ output "asg_name" {
 output "vpc_id" {
   value = local.foundation.vpc_id
 }
+
+output "dashboard_url" {
+  description = "CloudWatch dashboard of the running platform."
+  value       = local.dashboard_url
+}

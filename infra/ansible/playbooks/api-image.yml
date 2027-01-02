@@ -27,4 +27,5 @@
     - role: awscli
     - role: nodejs
     - role: app
+    - role: cloudwatch_agent
     - role: image_cleanup

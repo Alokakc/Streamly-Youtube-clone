@@ -31,7 +31,10 @@ terraform -chdir=infra/terraform/ci apply
 #    it asks for the values with hidden input):
 bash scripts/put-google-oauth.sh dev
 
-# 4. Jenkins (generates the admin password, SSH key and AWS key files, all git-ignored)
+# 4. Where alerts go (alarms + monthly cost alert); asks for the address
+bash scripts/put-alert-email.sh dev
+
+# 5. Jenkins (generates the admin password, SSH key and AWS key files, all git-ignored)
 cd infra/jenkins
 ./setup.sh
 docker compose up -d --build
@@ -63,7 +66,7 @@ To build the data stack without Google (email + password only): apply it with
 
 | Step | Jenkins job | Parameters | Notes |
 |---|---|---|---|
-| 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Network, buckets, NAT Elastic IP, certificates. Approve the plan |
+| 1 | `streamly-infra` | `STACK=foundation`, `ACTION=apply` | Network, buckets, NAT Elastic IP, certificates, alert topics, cost alert, log groups. Approve the plan, then click **Confirm subscription** in the two emails from AWS Notifications |
 | 2 | `streamly-infra` | `STACK=data`, `ACTION=apply` | PostgreSQL (~10-15 min to create) and the Cognito user pool with its login pages. Needs the Google client in SSM (step 1.3). The pipeline stops the database afterwards if the platform is down |
 | 3 | `streamly-release` | | backend AMI -> platform apply (approve the plan) -> frontend. ~25 min |
 
@@ -106,8 +109,40 @@ files stay in the bucket for at least 7 days, so this is instant.
 
 ```bash
 aws ssm start-session --target <instance-id>      # needs the Session Manager plugin
-sudo journalctl -u streamly-api -f                 # API logs
+sudo tail -f /var/log/streamly/api.log             # API log (JSON lines)
+systemctl status streamly-api                      # service state, restarts
 cat /opt/streamly/VERSION                          # which git SHA this image runs
+```
+
+Usually you don't need a shell: the logs are in CloudWatch (next section).
+
+### Monitoring, alerts and logs
+
+- **Alerts** arrive by email (SNS topic `streamly-dev-alerts`, plus one in us-east-1 for the
+  uptime check). Every alarm sends a second email when it is back to OK. The list of alarms
+  and what each means: ARCHITECTURE.md §6a.
+- **Dashboard:** CloudWatch -> Dashboards -> `streamly-dev` (exists while the platform is up;
+  `terraform output dashboard_url` in the platform stack).
+- **Cost alert:** budget `streamly-dev-monthly`, $50/month before credits, emails at 50 / 80 /
+  100 % and when the forecast passes 100 %.
+- **Logs** (kept 14 days, also after servers are replaced or the platform is destroyed):
+
+| Log group | Streams | Content |
+|---|---|---|
+| `/streamly/dev/api` | one per instance id | API log: JSON, one line per request (`method`, `path`, `status`, `ms`) plus errors with stack traces |
+| `/streamly/dev/system` | `<instance>/cloud-init`, `<instance>/ssm-agent`, `<instance>/ssm-agent-errors` | Boot (user data) output and the SSM agent's own logs |
+| `/aws/rds/instance/streamly-dev/postgresql` | | PostgreSQL log (connections, errors) |
+
+```bash
+aws logs tail /streamly/dev/api --follow                                   # live, all servers
+aws logs tail /streamly/dev/api --since 1h --filter-pattern '{ $.level = "error" }'
+aws logs tail /streamly/dev/system --since 1h --log-stream-name-prefix i-  # boot / SSM agent
+```
+
+CloudWatch -> Logs Insights, group `/streamly/dev/api`, for example the slowest routes:
+
+```
+filter msg = "request" | stats count(*) as requests, avg(ms) as avg_ms, pct(ms, 95) as p95_ms by path | sort p95_ms desc
 ```
 
 ## 4. Troubleshooting
@@ -115,17 +150,21 @@ cat /opt/streamly/VERSION                          # which git SHA this image ru
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `/api/*` returns 403 "Forbidden" | Request reached the ALB without the origin header | Only CloudFront may call the ALB; use the CloudFront URL, never the ALB DNS |
-| `/api/health` returns 503 / `"db":false` | Servers can't query PostgreSQL | Database stopped (`STACK=platform` apply starts it), or check `journalctl -u streamly-api` for TLS/auth errors |
-| 502/504 from CloudFront | No healthy target | EC2 -> Target groups -> `streamly-dev-api` -> health; `journalctl -u streamly-api` on the instance |
+| `/api/health` returns 503 / `"db":false` | Servers can't query PostgreSQL | Database stopped (`STACK=platform` apply starts it), or look for TLS/auth errors in the API log (CloudWatch `/streamly/dev/api`) |
+| 502/504 from CloudFront | No healthy target | EC2 -> Target groups -> `streamly-dev-api` -> health; then the API log, and `/streamly/dev/system` (`<instance>/cloud-init`) if the server never started the app |
 | Service won't start, log says `streamly-fetch-config: <KEY> missing under ...` | `COGNITO_*` missing (data stack not applied) or the platform's DB settings are missing | Apply `STACK=data`, then the platform |
-| Service restarts, log says `Database not ready` / `P1011` | Migrations or TLS to RDS failed | The full error is in `journalctl -u streamly-api`; P1011 = certificate problem, P1000 = wrong credentials |
+| Service restarts, log says `Database not ready` / `P1011` | Migrations or TLS to RDS failed | The full error (`error.message`) is in the API log: CloudWatch `/streamly/dev/api`, or `/var/log/streamly/api.log` on the server. P1011 = certificate problem, P1000 = wrong credentials |
 | `streamly-infra` platform apply fails at Preflight | No AMI, or sign-in not configured | Run `streamly-backend` (the release job does the AMI); apply `STACK=data` for `COGNITO_*` |
 | Data stack plan fails: `ParameterNotFound ... GOOGLE_CLIENT_ID` | Google OAuth client not stored yet | `bash scripts/put-google-oauth.sh dev` (step 1.3) |
 | Google page says `redirect_uri_mismatch` | The OAuth client's redirect URI is wrong | It must be exactly `https://streamlyhub.auth.ap-south-1.amazoncognito.com/oauth2/idpresponse` |
 | Google says "Access blocked: app not verified" / user not allowed | Consent screen in *Testing* mode | Add the account as a test user (or publish the app) |
-| Back on the site with "Sign-in failed" | The callback couldn't finish | `journalctl -u streamly-api`: line `Sign-in callback failed: ...` says why |
+| Back on the site with "Sign-in failed" | The callback couldn't finish | API log, filter `{ $.msg = "Sign-in callback failed" }`: its `error.message` says why |
 | Verification / reset emails don't arrive | Cognito's built-in sender allows 50 emails a day | Wait, or configure Amazon SES |
 | Platform apply stops at Preflight: `No database streamly-dev` | The data stack isn't built | `STACK=data`, `ACTION=apply` first |
+| No alert emails at all | Subscription not confirmed, or no address stored | SNS -> Topics -> `streamly-dev-alerts` -> Subscriptions must say *Confirmed*. Otherwise `bash scripts/put-alert-email.sh dev`, foundation apply, click the link in the email |
+| Alert email "ALARM: streamly-dev-…" | See ARCHITECTURE.md §6a for what each alarm means | Open the dashboard, then the API log for the same minutes |
+| Platform apply waits, then fails at the Auto Scaling group (`waiting for ELB capacity`) | New servers never passed the health check | Same as 502/504 above: the API log and `<instance>/cloud-init`. The apply fails on purpose instead of leaving a broken site |
+| Dashboard shows no memory/disk lines | The servers run an image without the CloudWatch agent | Run `streamly-backend` (new image + rolling deploy) |
 | Site doesn't resolve right after a rebuild, but works on mobile data | Your router cached "no such name" while the platform was down | Wait, or use DNS 8.8.8.8 / 1.1.1.1 and `ipconfig /flushdns` |
 | Browser shows a certificate error, or the site doesn't resolve | Platform not up (the DNS records belong to it), or DNS still propagating after an apply | Wait a few minutes; `nslookup streamlyhub.click` should return CloudFront addresses |
 | Video upload fails with a CORS error | Media bucket CORS doesn't allow the origin | `cors_allowed_origins` in the foundation stack |

@@ -166,11 +166,13 @@ pipeline {
     stage('Final cleanup (foundation destroy)') {
       when { expression { params.ACTION == 'destroy' && params.STACK == 'foundation' } }
       steps {
-        // Not managed by Terraform: golden AMIs (Packer) and the Google client (put-google-oauth.sh)
+        // Not managed by Terraform: golden AMIs (Packer), the Google client (put-google-oauth.sh)
+        // and the alert email (put-alert-email.sh)
         sh 'bash jenkins/scripts/prune-amis.sh --all'
         sh '''
           aws ssm delete-parameters --names \
             /streamly/dev/auth/GOOGLE_CLIENT_ID /streamly/dev/auth/GOOGLE_CLIENT_SECRET \
+            /streamly/dev/ops/alert_email \
             --query 'DeletedParameters' --output text || true
         '''
       }

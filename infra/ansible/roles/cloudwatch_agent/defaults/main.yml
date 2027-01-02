@@ -1,0 +1,9 @@
+---
+# Where the logs go (log groups are created by Terraform, foundation stack, so
+# they outlive servers and platform teardowns).
+cloudwatch_agent_log_group_app: /streamly/dev/api        # the API's JSON log
+cloudwatch_agent_log_group_system: /streamly/dev/system  # boot + SSM agent logs
+cloudwatch_agent_metrics_namespace: Streamly/Agent        # memory + disk (EC2 has no such metrics)
+
+cloudwatch_agent_base_url: https://amazoncloudwatch-agent.s3.amazonaws.com
+cloudwatch_agent_config: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
