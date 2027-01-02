@@ -21,6 +21,11 @@
             "log_stream_name": "{instance_id}/cloud-init"
           },
           {
+            "file_path": "/var/log/syslog",
+            "log_group_name": "{{ cloudwatch_agent_log_group_system }}",
+            "log_stream_name": "{instance_id}/syslog"
+          },
+          {
             "file_path": "/var/log/amazon/ssm/amazon-ssm-agent.log",
             "log_group_name": "{{ cloudwatch_agent_log_group_system }}",
             "log_stream_name": "{instance_id}/ssm-agent"

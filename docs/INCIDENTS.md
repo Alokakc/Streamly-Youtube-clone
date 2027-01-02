@@ -38,6 +38,7 @@ Times are UTC (Jenkins and AWS log in UTC; India is UTC+5:30).
 | [INC-017](#inc-017-api-down-502-migrations-rejected-the-database-certificate) | 2026-12-31 | **1** | API down (502): migrations rejected the database certificate | Prisma's migration engine reads only the 1st of 114 CAs | Hand it only the server's own CA |
 | [INC-018](#inc-018-rolling-deploy-rejected-by-aws) | 2026-12-31 | 2 | Rolling deploy rejected by AWS | AutoRollback unsupported with SSM-parameter AMIs | Removed; cancel on failure |
 | [INC-019](#inc-019-new-image-never-started-rollout-looped-for-40-minutes) | 2027-01-02 | 2 | New image never started; rollout looped for 40 minutes | systemd opens `StandardOutput=append:` before creating `LogsDirectory=` | Folder created in the image; fail fast; SSM restored on failure |
+| [INC-020](#inc-020-api-down-25-min-cancelling-the-refresh-removed-the-healthy-servers) | 2027-01-02 | **1** | API down (2.5 min): cancelling the refresh removed the healthy servers | Default termination policy removed the old servers, not the new broken ones | `NewestInstance` termination policy |
 
 Open problems are listed [at the end](#open-problems).
 
@@ -260,6 +261,7 @@ The pipeline's rollout failed (INC-018), but the Auto Scaling group (`health_che
 | 10:33:54 | First new server terminated: "ELB system health check failure"; a replacement launches |
 | 10:33-10:44 | Same every ~2 minutes: 6 health-check terminations by 10:44 |
 | 10:42 | Cause reproduced locally; fix tested |
+| 10:51 | SSM pointer restored to the good AMI by hand, refresh cancelled by hand, which caused INC-020 |
 | ~11:10 | `rollout.sh` would only have given up here (40-minute deadline) |
 
 ### Debugging
@@ -296,6 +298,38 @@ Two gaps made it worse:
 - **Publish only what works:** the AMI pointer should change only after the new image is proven healthy, or be rolled back automatically (now the case).
 - **Fail fast:** a rollout that can't succeed should stop within minutes, not after 40.
 - The safety net worked as designed: the old servers were never removed, so users saw nothing.
+
+## INC-020: API down 2.5 min: cancelling the refresh removed the healthy servers
+- **Where:** production ASG, during the clean-up of INC-019. **Impact: SEV-1**, `/api/*` returned 502 from about **10:52:09 to 10:54:45** (~2.5 minutes). The website itself (S3/CloudFront) stayed up.
+- **Trigger:** an operator action (by Claude, approved by the owner) to stop INC-019's loop: first `ssm put-parameter` back to the good AMI, then `aws autoscaling cancel-instance-refresh`.
+- **Symptom:** right after the cancel, `/api/health` returned 502. Both targets in the target group were `unhealthy`.
+
+### Timeline (UTC)
+| Time | Event |
+|---|---|
+| ~10:51:50 | SSM pointer set back to `ami-06304fe0…` (good); refresh cancelled |
+| 10:51:57-59 | One broken new server terminated, a replacement launched, still from the **broken** AMI (it launched seconds before the SSM change applied) |
+| 10:52:09 | Auto Scaling terminates **both old, healthy servers** (`i-05ede062…`, `i-0d87c18a…`) to get back to 2 instances |
+| 10:52:10 | 502: the only servers left are 2 broken ones |
+| 10:53:29 | Both broken servers marked `Unhealthy` by hand (`set-instance-health`, no grace period): two replacements launch from the good AMI |
+| 10:54:45 | 200 OK, version `8a421b7` |
+
+### Root cause
+During an instance refresh with `MaxHealthyPercentage = 200`, the group temporarily has up to 4 servers (2 old + 2 new). Cancelling the refresh brings it back to the desired 2, and **which servers go is decided by the termination policy**. The default policy doesn't prefer new servers (all of them use the same launch template version, because the AMI is resolved from SSM at launch), and here it removed the two old, healthy ones. Nothing in the cancel looks at health.
+
+This also means the fail-fast cancel added for INC-019 would have caused the same outage automatically.
+
+### Fix (same branch, `fix/api-log-directory`)
+- `termination_policies = ["NewestInstance"]` on the Auto Scaling group: when there are too many servers (cancelled refresh, scale-in), the newest, unproven ones go first.
+
+### Verification
+- Recovery observed live: new servers from the good AMI, health 200 at 10:54:45.
+- The policy takes effect at the next platform apply; to be confirmed with the fixed release (recorded here).
+
+### Lessons
+- **An undo can be riskier than the failure.** The broken rollout was harmless (old servers serving); the clean-up caused the outage. Before an action on a live system, ask: *which servers will AWS pick?*
+- Safer clean-up of a broken refresh: first mark the new, broken servers `Unhealthy` (or terminate them), then cancel. Or simply let the old servers keep serving and fix forward.
+- The monitoring from Phase 6 wasn't fully deployed yet (the platform apply hadn't run), so no alarm fired. With it in place, `healthy-hosts-low` and `site-down` would have emailed within 2-3 minutes.
 
 ---
 
