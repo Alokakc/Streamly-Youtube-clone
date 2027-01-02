@@ -197,6 +197,7 @@ data "aws_iam_policy_document" "backend" {
     actions = [
       "autoscaling:StartInstanceRefresh", "autoscaling:DescribeInstanceRefreshes",
       "autoscaling:CancelInstanceRefresh", "autoscaling:DescribeAutoScalingGroups",
+      "autoscaling:DescribeScalingActivities", # rollout.sh fail-fast: count health-check terminations
       "elasticloadbalancing:DescribeTargetHealth",
     ]
     resources = ["*"]

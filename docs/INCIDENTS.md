@@ -39,6 +39,7 @@ Times are UTC (Jenkins and AWS log in UTC; India is UTC+5:30).
 | [INC-018](#inc-018-rolling-deploy-rejected-by-aws) | 2026-12-31 | 2 | Rolling deploy rejected by AWS | AutoRollback unsupported with SSM-parameter AMIs | Removed; cancel on failure |
 | [INC-019](#inc-019-new-image-never-started-rollout-looped-for-40-minutes) | 2027-01-02 | 2 | New image never started; rollout looped for 40 minutes | systemd opens `StandardOutput=append:` before creating `LogsDirectory=` | Folder created in the image; fail fast; SSM restored on failure |
 | [INC-020](#inc-020-api-down-25-min-cancelling-the-refresh-removed-the-healthy-servers) | 2027-01-02 | **1** | API down (2.5 min): cancelling the refresh removed the healthy servers | Default termination policy removed the old servers, not the new broken ones | `NewestInstance` termination policy |
+| [INC-021](#inc-021-rollout-crashed-pipeline-role-missing-a-permission) | 2027-01-02 | 2 | Rollout crashed: pipeline role missing a permission | The fail-fast check (INC-019) was tested with admin credentials, not the pipeline's role | Permission added; check can't abort the rollout |
 
 Open problems are listed [at the end](#open-problems).
 
@@ -330,6 +331,16 @@ This also means the fail-fast cancel added for INC-019 would have caused the sam
 - **An undo can be riskier than the failure.** The broken rollout was harmless (old servers serving); the clean-up caused the outage. Before an action on a live system, ask: *which servers will AWS pick?*
 - Safer clean-up of a broken refresh: first mark the new, broken servers `Unhealthy` (or terminate them), then cancel. Or simply let the old servers keep serving and fix forward.
 - The monitoring from Phase 6 wasn't fully deployed yet (the platform apply hadn't run), so no alarm fired. With it in place, `healthy-hosts-low` and `site-down` would have emailed within 2-3 minutes.
+
+## INC-021: Rollout crashed: pipeline role missing a permission
+- **Where:** `streamly-backend` #9 (`1b68e66`, the INC-019/020 fixes), rollout stage. **Impact:** SEV-2; users not affected. The new image `ami-0dcffcf6eb536b7b8` was built but not rolled out.
+- **Symptom:** 2 seconds after `Instance refresh … started`: `AccessDenied … streamly-ci-backend … is not authorized to perform: autoscaling:DescribeScalingActivities`. Build FAILURE.
+- **Debug:** SSM history showed the new AMI published at 11:20:25 and the old one restored at 11:20:32; the Jenkins console log (read through the Jenkins API) had the AccessDenied line.
+- **Root cause:** the fail-fast check added for INC-019 calls `DescribeScalingActivities`. It was tested on the laptop **with admin credentials**; the pipeline's least-privilege role doesn't include that action. With `set -e`, the failed call ended the script.
+- **What worked:** the automatic rollback (also new in INC-019) ran for the first time and pointed SSM back at the good image within 2 seconds. The refresh that had already started kept going, harmlessly replacing good servers with the same good image.
+- **Fix (branch `fix/ci-role-scaling-activities`):** the action is added to the `RollingDeploy` statement of `streamly-ci-backend` (`infra/terraform/ci`, applied by an admin; plan: 1 in-place change). The check now can't abort a rollout: a failed lookup prints a warning and counts 0 (tested with a stub `aws` that returns AccessDenied).
+- **Verified:** pending the next backend run (to be recorded here).
+- **Lesson:** test scripts with the identity that will run them (assume the CI role locally), not with an admin session that can do everything.
 
 ---
 
