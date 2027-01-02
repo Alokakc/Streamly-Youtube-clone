@@ -38,10 +38,13 @@ started_at="$(date -u +%Y-%m-%dT%H:%M:%S)" # no "Z": compared as text with "...T
 # terminating and relaunching them until the deadline (INC-019). Give up after
 # this many health-check terminations instead of waiting 40 minutes.
 max_unhealthy=3
+# A failed lookup must not abort the rollout (the refresh is already running):
+# it prints a warning and counts 0, and the 40-minute deadline still applies.
 unhealthy_since_start() {
   aws autoscaling describe-scaling-activities --auto-scaling-group-name "$asg" --max-items 50 \
     --query "length(Activities[?StartTime>=\`${started_at}\` && contains(Cause, 'health check failure')])" \
-    --output text
+    --output text ||
+    { echo "warning: can't read scaling activities; fail-fast check skipped" >&2; echo 0; }
 }
 
 deadline=$((SECONDS + 40 * 60))
