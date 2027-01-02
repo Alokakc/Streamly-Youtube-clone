@@ -290,6 +290,31 @@ Built around one question: **would we know, and could we find out why, if it bro
   healthy servers, CPU/memory/disk, database, app errors, and a table of the latest errors
   and slow requests (Logs Insights).
 
+### Fire drill (2027-01-02)
+
+The app was stopped on purpose on one of two servers (`sudo systemctl stop streamly-api` in
+Session Manager), while a script checked the site every ~9 s:
+
+| Time (UTC) | Event | Since failure |
+|---|---|---|
+| 12:02:17 | App stops (its last log line: `Shutting down gracefully`) | 0 |
+| 12:02:33-12:02:51 | Site checks return **502**: the load balancer still sends some requests to the dead server | +16 s to +34 s |
+| 12:03:00 | Load balancer marks the server unhealthy (3 failed checks × 15 s); site 200 again | +43 s |
+| 12:04:13 | Auto Scaling terminates it (ELB health check) and launches a replacement | +1 min 56 s |
+| 12:06:12 | Replacement healthy: **self-healed, no human action** | +3 min 55 s |
+| 12:07:58 | Email **ALARM: streamly-dev-healthy-hosts-low** | +5 min 41 s |
+| 12:09:58 | Email **OK** | +7 min 41 s |
+
+What it showed:
+- **Self-healing works**, and users were served by the second server throughout, except for
+  the gap below.
+- **~40 s of partial errors** after a crash: until the load balancer's health check notices
+  (3 × 15 s), some requests still reach the dead server (3 of the script's 3 checks in that
+  window got 502).
+- **The alarm arrived after the recovery**: CloudWatch metrics arrive 1-2 minutes late and
+  the alarm needs 3 bad minutes. It still documents that something happened, but it can't
+  warn before users notice a short failure.
+
 ## 7. CI/CD and least-privilege identities
 
 ```mermaid
