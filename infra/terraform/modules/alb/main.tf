@@ -67,10 +67,14 @@ resource "aws_lb_target_group" "api" {
   deregistration_delay = 30
 
   health_check {
-    path                = "/api/health" # 200 only if the instance can reach MongoDB
-    matcher             = "200"
-    interval            = 15
-    timeout             = 5
+    path    = "/api/health" # 200 only if the instance can query PostgreSQL
+    matcher = "200"
+    # A dead server is taken out after 3 failed checks 5 s apart (~15 s). It was
+    # 3 x 15 s; the fire drill measured ~40 s of 502s after a crash at that
+    # setting. The timeout must be shorter than the interval; the health route
+    # answers in milliseconds (its database check gives up after 2 s).
+    interval            = 5
+    timeout             = 4
     healthy_threshold   = 2
     unhealthy_threshold = 3
   }

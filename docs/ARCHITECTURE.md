@@ -266,7 +266,7 @@ Built around one question: **would we know, and could we find out why, if it bro
 
 | Alarm | Stack | Fires when | First thing to check |
 |---|---|---|---|
-| `healthy-hosts-low` | platform | fewer than 2 servers pass the health check for 3 min | Target group health, API log, `<instance>/cloud-init` |
+| `healthy-hosts-low` | platform | fewer than 2 servers pass the health check for 2 min | Target group health, API log, `<instance>/cloud-init` |
 | `api-5xx` | platform | more than 5 API 5xx in 5 min | API log, `level = "error"` |
 | `alb-5xx` | platform | more than 5 load-balancer 502/503/504 in 5 min | Healthy hosts; servers overloaded or restarting |
 | `latency-p95` | platform | p95 response time over 1 s for 10 min | Logs Insights: slowest paths; database CPU |
