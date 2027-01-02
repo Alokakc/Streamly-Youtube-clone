@@ -16,13 +16,13 @@ locals {
 
 resource "aws_cloudwatch_metric_alarm" "healthy_hosts" {
   alarm_name          = "${local.name}-healthy-hosts-low"
-  alarm_description   = "Fewer than ${local.min_healthy} API servers pass the health check for 3 minutes. Auto Scaling replaces failing ones; if this stays red, new servers fail too (look at the logs)."
+  alarm_description   = "Fewer than ${local.min_healthy} API servers pass the health check for 2 minutes. Auto Scaling replaces failing ones; if this stays red, new servers fail too (look at the logs)."
   namespace           = "AWS/ApplicationELB"
   metric_name         = "HealthyHostCount"
   dimensions          = local.tg_dims
   statistic           = "Minimum"
   period              = 60
-  evaluation_periods  = 3
+  evaluation_periods  = 2 # was 3: in the fire drill the email came after the recovery
   threshold           = local.min_healthy
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching" # no data = no healthy target reporting
