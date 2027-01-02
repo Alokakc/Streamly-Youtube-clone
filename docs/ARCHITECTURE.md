@@ -290,22 +290,24 @@ Built around one question: **would we know, and could we find out why, if it bro
   healthy servers, CPU/memory/disk, database, app errors, and a table of the latest errors
   and slow requests (Logs Insights).
 
-### Fire drill (2027-01-02)
+### Fire drills (2027-01-02)
+
+#### Drill 1: original settings
 
 The app was stopped on purpose on one of two servers (`sudo systemctl stop streamly-api` in
 Session Manager), while a script checked the site every ~9 s:
 
-| Time (UTC) | Event | Since failure |
+| Time (IST) | Event | Since failure |
 |---|---|---|
-| 12:02:17 | App stops (its last log line: `Shutting down gracefully`) | 0 |
-| 12:02:33-12:02:51 | Site checks return **502**: the load balancer still sends some requests to the dead server | +16 s to +34 s |
-| 12:03:00 | Load balancer marks the server unhealthy (3 failed checks × 15 s); site 200 again | +43 s |
-| 12:04:13 | Auto Scaling terminates it (ELB health check) and launches a replacement | +1 min 56 s |
-| 12:05:17 | Email **ALARM: streamly-dev-alb-5xx** (11 load-balancer 502s in the 5-minute window) | +3 min 0 s |
-| 12:06:12 | Replacement healthy: **self-healed, no human action** | +3 min 55 s |
-| 12:07:58 | Email **ALARM: streamly-dev-healthy-hosts-low** | +5 min 41 s |
-| 12:09:58 | Email **OK** (healthy-hosts-low) | +7 min 41 s |
-| 12:20:17 | Email **OK** (alb-5xx), 17 minutes after the last error | +18 min 0 s |
+| 17:32:17 | App stops (its last log line: `Shutting down gracefully`) | 0 |
+| 17:32:33-17:32:51 | Site checks return **502**: the load balancer still sends some requests to the dead server | +16 s to +34 s |
+| 17:33:00 | Load balancer marks the server unhealthy (3 failed checks × 15 s); site 200 again | +43 s |
+| 17:34:13 | Auto Scaling terminates it (ELB health check) and launches a replacement | +1 min 56 s |
+| 17:35:17 | Email **ALARM: streamly-dev-alb-5xx** (11 load-balancer 502s in the 5-minute window) | +3 min 0 s |
+| 17:36:12 | Replacement healthy: **self-healed, no human action** | +3 min 55 s |
+| 17:37:58 | Email **ALARM: streamly-dev-healthy-hosts-low** | +5 min 41 s |
+| 17:39:58 | Email **OK** (healthy-hosts-low) | +7 min 41 s |
+| 17:50:17 | Email **OK** (alb-5xx), 17 minutes after the last error | +18 min 0 s |
 
 What it showed:
 - **Self-healing works**, and users were served by the second server throughout, except for
@@ -320,6 +322,35 @@ What it showed:
 - **The alarm arrived after the recovery**: CloudWatch metrics arrive 1-2 minutes late and
   the alarm needs 3 bad minutes. It still documents that something happened, but it can't
   warn before users notice a short failure.
+
+#### Drill 2: after the fixes
+
+Same test on the same setup (two servers) after three changes: health check every 5 s
+instead of 15 s (still 3 failures), `healthy-hosts-low` after 2 minutes instead of 3, and
+the 5xx alarms counting "no data" as 0 with 1-minute periods. A second checker called the
+site every ~1.5 s.
+
+| Time (IST) | Event | Since failure | Drill 1 |
+|---|---|---|---|
+| 18:04:38 | App stops (`Shutting down gracefully`) | 0 | 0 |
+| 18:04:39-18:04:53 | 5 of ~10 checks return 502 | +1 s to +15 s | +16 s to +34 s |
+| ~18:04:55 | Load balancer marks the server unhealthy; site 200 again | **~+15 s** | +43 s |
+| 18:06:16 | Auto Scaling terminates it and launches a replacement | +1 min 38 s | +1 min 56 s |
+| 18:07:36 | Replacement healthy: self-healed | +2 min 58 s | +3 min 55 s |
+| 18:07:54 | Email **ALARM: alb-5xx** | +3 min 16 s | +3 min 0 s |
+| 18:08:04 | Email **ALARM: healthy-hosts-low** | +3 min 26 s | +5 min 41 s |
+| 18:08:54 | Email **OK: alb-5xx** (1 minute after its alarm) | +4 min 16 s | +18 min 0 s |
+| 18:10:04 | Email **OK: healthy-hosts-low** | +5 min 26 s | +7 min 41 s |
+
+Results:
+- **Errors after a crash: ~15 s instead of ~40 s**, as designed (3 checks × 5 s).
+- **All four emails within 5.5 minutes** of the failure; the OK for `alb-5xx` came a minute
+  after its alarm instead of 15 minutes.
+- The alarm emails still come just after the recovery. That's the floor for CloudWatch
+  metrics (they arrive 1-2 minutes late); seconds-level alerting would need a different
+  tool (e.g. an external uptime checker that calls the site every few seconds).
+- Auto Scaling took ~80 s to act on the load balancer's verdict in both drills: it checks
+  load balancer health on its own schedule, which isn't configurable.
 
 ## 7. CI/CD and least-privilege identities
 
